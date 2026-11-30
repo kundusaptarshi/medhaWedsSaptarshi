@@ -943,6 +943,24 @@ export function getAdjacentSceneIndex(
   return Math.max(0, Math.min(maxIndex, activeSceneIndex + delta));
 }
 
-
-
-
+/**
+ * Computes the safe bottom offset (in px) for the mobile bottom-docked scroll
+ * rope bar so it always clears the closing colophon footer without overlap.
+ */
+export function computeMobileRopeBottomOffsetPx(
+  isClosingScene: boolean,
+  closingFooterHeightPx: number,
+  baseBottomPx = 8,
+  footerGapPx = 8
+): number {
+  const safeBase = Math.max(0, Number.isFinite(baseBottomPx) ? baseBottomPx : 8);
+  if (!isClosingScene) {
+    return safeBase;
+  }
+  const safeFooter = Math.max(
+    0,
+    Number.isFinite(closingFooterHeightPx) ? closingFooterHeightPx : 0
+  );
+  const safeGap = Math.max(0, Number.isFinite(footerGapPx) ? footerGapPx : 8);
+  return Math.ceil(safeFooter + safeGap);
+}

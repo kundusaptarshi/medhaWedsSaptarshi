@@ -7,6 +7,7 @@ import {
   computeCinemaSceneTransition,
   computeDirectScenePairTransition,
   computeMagneticSnapTarget,
+  computeMobileRopeBottomOffsetPx,
   computeParallaxOffsetPx,
   computeSectionCrossfadeState,
   computeSectionParallaxInput,
@@ -697,3 +698,9 @@ test('getAdjacentSceneIndex steps cleanly to previous or next section with clamp
   assert.equal(getAdjacentSceneIndex(9, 10, 'down'), 9);
 });
 
+test('computeMobileRopeBottomOffsetPx keeps mobile scroll ropes cleanly above the closing footer', () => {
+  assert.equal(computeMobileRopeBottomOffsetPx(false, 54), 8);
+  assert.equal(computeMobileRopeBottomOffsetPx(false, 0, 12), 12);
+  assert.equal(computeMobileRopeBottomOffsetPx(true, 54), 62);
+  assert.equal(computeMobileRopeBottomOffsetPx(true, 62.4, 8, 10), 73);
+});

@@ -111,11 +111,9 @@ export function getGenericTrackingLabel(
 }
 
 /**
- * Formats a generic invitation's nickname for Studio UI display (Invitation History,
- * Check RSVP, Featured Ready card, Delete modal) by stripping the internal `TMP_`
- * database prefix and prepending `"Nickname: "`.
+ * Returns the clean generic nickname value with any internal `TMP_` prefix stripped.
  */
-export function formatGenericNicknameDisplay(
+export function getCleanGenericNicknameValue(
   rawOrInv:
     | string
     | Pick<InvitationRecord, 'nickname' | 'displayGuestName' | 'slug'>
@@ -130,12 +128,27 @@ export function formatGenericNicknameDisplay(
         : '';
   const cleaned = stripGenericNicknamePrefix(raw);
   if (cleaned) {
-    return `Nickname: ${cleaned}`;
+    return cleaned;
   }
   if (rawOrInv && typeof rawOrInv !== 'string' && rawOrInv.slug) {
-    return `Nickname: ${rawOrInv.slug}`;
+    return rawOrInv.slug;
   }
-  return 'Nickname: Generic';
+  return 'Generic';
+}
+
+/**
+ * Formats a generic invitation's nickname for Studio UI display (Invitation History,
+ * Check RSVP, Featured Ready card, Delete modal) by stripping the internal `TMP_`
+ * database prefix and prepending `"Nickname: "`.
+ */
+export function formatGenericNicknameDisplay(
+  rawOrInv:
+    | string
+    | Pick<InvitationRecord, 'nickname' | 'displayGuestName' | 'slug'>
+    | null
+    | undefined
+): string {
+  return `Nickname: ${getCleanGenericNicknameValue(rawOrInv)}`;
 }
 
 /**

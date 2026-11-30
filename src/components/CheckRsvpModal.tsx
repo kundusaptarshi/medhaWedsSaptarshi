@@ -32,12 +32,12 @@ import {
   createEmptyMehendiRsvpDraft,
   filterMehendiRsvpRows,
   formatEventAttendanceLabel,
-  formatGenericNicknameDisplay,
   formatGuestAlcoholChoiceLabel,
   formatGuestAlcoholLabel,
   formatGuestFoodLabel,
   formatSideLabel,
   formatTimestamp,
+  getCleanGenericNicknameValue,
   getGenericInvitationRsvps,
   resizeGuestRsvpDrafts,
   RSVP_ALCOHOL_CHOICES,
@@ -577,11 +577,22 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
                                 {' · '}
                                 <span
                                   data-testid="rsvp-row-generic-nickname"
-                                  className="font-medium text-[#7F1924]"
+                                  className="inline-flex items-baseline gap-1"
                                 >
-                                  {formatGenericNicknameDisplay(
-                                    row.genericNickname ?? row.slug
-                                  )}
+                                  <span
+                                    data-testid="rsvp-nickname-label"
+                                    className="italic text-[10.5px] font-normal text-[#7A6265]"
+                                  >
+                                    Nickname:
+                                  </span>{' '}
+                                  <span
+                                    data-testid="rsvp-nickname-value"
+                                    className="text-[12px] font-medium text-[#7F1924]"
+                                  >
+                                    {getCleanGenericNicknameValue(
+                                      row.genericNickname ?? row.slug
+                                    )}
+                                  </span>
                                 </span>
                               </>
                             )}

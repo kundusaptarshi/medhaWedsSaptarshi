@@ -125,7 +125,7 @@ export const StoryYearCarousel: React.FC<StoryYearCarouselProps> = ({
           data-testid="story-carousel-viewport"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="relative aspect-[3/4] w-full max-h-[64dvh] sm:max-h-[66dvh] border border-[#DFBE7B]/80 bg-[#FDF3D0]/85 overflow-hidden select-none"
+          className="relative aspect-[3/4] w-full max-h-[48dvh] sm:max-h-[54dvh] md:max-h-[66dvh] border border-[#DFBE7B]/80 bg-[#FDF3D0]/85 overflow-hidden select-none"
         >
           {/* Sliding Horizontal Track */}
           <div

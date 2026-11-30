@@ -1082,7 +1082,7 @@ export const HeroWelcomeFigure: React.FC<HeroWelcomeFigureProps> = ({
       data-testid={`hero-welcome-figure-${side}`}
       className="group flex flex-col items-center select-none m-0"
     >
-      <div className="relative w-[min(100px,17dvh)] min-[380px]:w-[min(108px,18.5dvh)] sm:w-[min(154px,21dvh)] md:w-[min(176px,22dvh)] lg:w-[min(198px,23dvh)] max-w-full aspect-[3/4] flex items-end justify-center">
+      <div className="relative w-[min(100px,17dvh)] min-[380px]:w-[min(108px,18.5dvh)] [@media(max-width:767px)_and_(max-height:700px)]:w-[min(86px,14.5dvh)] sm:w-[min(154px,21dvh)] md:w-[min(176px,22dvh)] lg:w-[min(198px,23dvh)] max-w-full aspect-[3/4] flex items-end justify-center">
         {/* Soft luminous champagne-gold aura behind the figure on royal maroon */}
         <div
           aria-hidden="true"
@@ -1189,7 +1189,7 @@ export const FamilyPortraitFigure: React.FC<{ animate?: boolean }> = ({
 }) => (
   <div
     data-testid="closing-family-portrait"
-    className="group relative mx-auto mt-3 sm:mt-4 [@media(max-height:740px)]:mt-2 w-full max-w-[360px] sm:max-w-[540px] md:max-w-[600px] lg:max-w-[660px] flex flex-col items-center select-none"
+    className="group relative mx-auto mt-3 sm:mt-4 [@media(max-height:740px)]:mt-2 [@media(max-height:700px)]:mt-1.5 w-full max-w-[360px] sm:max-w-[540px] md:max-w-[600px] lg:max-w-[660px] flex flex-col items-center select-none"
   >
     {/* Subtle warm champagne-gold radial halo behind the family */}
     <div
@@ -1243,7 +1243,7 @@ export const FamilyPortraitFigure: React.FC<{ animate?: boolean }> = ({
         loading="eager"
         decoding="async"
         draggable={false}
-        className="w-auto max-w-full max-h-[270px] sm:max-h-[345px] lg:max-h-[370px] [@media(max-height:830px)]:max-h-[255px] [@media(max-height:740px)]:max-h-[225px] [@media(max-height:660px)]:max-h-[185px] h-[clamp(165px,30vh,270px)] sm:h-[clamp(205px,33vh,350px)] [@media(max-height:830px)]:h-[clamp(185px,30vh,255px)] [@media(max-height:740px)]:h-[clamp(145px,27vh,225px)] object-contain object-bottom drop-shadow-[0_12px_22px_rgba(77,10,20,0.16)] transition-transform duration-700 ease-out group-hover:scale-[1.02]"
+        className="w-auto max-w-full max-h-[270px] sm:max-h-[345px] lg:max-h-[370px] [@media(max-height:830px)]:max-h-[255px] [@media(max-height:740px)]:max-h-[225px] [@media(max-height:700px)]:max-h-[152px] [@media(max-width:767px)_and_(max-height:700px)]:max-h-[114px] h-[clamp(165px,30vh,270px)] sm:h-[clamp(205px,33vh,350px)] [@media(max-height:830px)]:h-[clamp(185px,30vh,255px)] [@media(max-height:740px)]:h-[clamp(145px,27vh,225px)] [@media(max-height:700px)]:h-[clamp(124px,22vh,152px)] [@media(max-width:767px)_and_(max-height:700px)]:h-[114px] object-contain object-bottom drop-shadow-[0_12px_22px_rgba(77,10,20,0.16)] transition-transform duration-700 ease-out group-hover:scale-[1.02]"
       />
     </div>
 

@@ -25,6 +25,7 @@ import {
   generateUniqueSlug,
   GENERIC_NICKNAME_PREFIX,
   getCanonicalStudioTargetUrl,
+  getCleanGenericNicknameValue,
   isMehendiCocktailEvent,
   isStudioPath,
   MEHENDI_EVENT_ID,
@@ -336,6 +337,16 @@ test('generic invitation TMP_ nickname formatting, validation, URL builder, and 
   assert.equal(formatGenericNickname('tmp_office'), 'TMP_office');
   assert.equal(formatGenericNickname('   '), '');
   assert.equal(stripGenericNicknamePrefix('TMP_College Friends'), 'College Friends');
+  assert.equal(getCleanGenericNicknameValue('TMP_College Friends'), 'College Friends');
+  assert.equal(getCleanGenericNicknameValue('Office Team'), 'Office Team');
+  assert.equal(
+    getCleanGenericNicknameValue({
+      nickname: 'TMP_Office Team',
+      displayGuestName: 'Our Dear Guest',
+      slug: '51928374',
+    }),
+    'Office Team'
+  );
   assert.equal(formatGenericNicknameDisplay('TMP_College Friends'), 'Nickname: College Friends');
   assert.equal(formatGenericNicknameDisplay('Office Team'), 'Nickname: Office Team');
   assert.equal(

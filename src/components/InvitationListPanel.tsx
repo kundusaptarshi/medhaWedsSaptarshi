@@ -21,6 +21,7 @@ import {
   formatGenericNicknameDisplay,
   formatSideLabel,
   formatTimestamp,
+  getCleanGenericNicknameValue,
   resolveInvitedEvents,
 } from '../utils/invitationLogic';
 import {
@@ -61,6 +62,9 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
   const [copied, setCopied] = useState(false);
 
   const isGeneric = Boolean(invitation.isGeneric);
+  const genericNicknameValue = isGeneric
+    ? getCleanGenericNicknameValue(invitation)
+    : '';
   const studioLabel = isGeneric
     ? formatGenericNicknameDisplay(invitation)
     : invitation.displayGuestName;
@@ -122,7 +126,21 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h4 className="font-editorial text-2xl font-medium text-[#231618] leading-snug">
-              {studioLabel}
+              {isGeneric ? (
+                <>
+                  <span
+                    data-testid="history-nickname-label"
+                    className="italic text-[0.78em] font-normal text-[#7A6265]"
+                  >
+                    Nickname:
+                  </span>{' '}
+                  <span data-testid="history-nickname-value">
+                    {genericNicknameValue}
+                  </span>
+                </>
+              ) : (
+                invitation.displayGuestName
+              )}
             </h4>
             {isGeneric && (
               <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#9E2A2B]">

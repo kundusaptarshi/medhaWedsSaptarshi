@@ -56,6 +56,7 @@ import {
   buildInviteCascadeSections,
   computeCelebrationsChromeState,
   computeDirectScenePairTransition,
+  computeMobileRopeBottomOffsetPx,
   computeParallaxOffsetPx,
   createInitialWheelGestureState,
   evaluateTouchNavigation,
@@ -169,9 +170,18 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
   const [isMobileDevice, setIsMobileDevice] = useState<boolean>(() =>
     detectBrowserMobileDevice()
   );
+  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  const [closingFooterHeight, setClosingFooterHeight] = useState<number>(60);
+  const closingFooterRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const syncDevice = () => setIsMobileDevice(detectBrowserMobileDevice());
+    const syncDevice = () => {
+      setIsMobileDevice(detectBrowserMobileDevice());
+      setIsCompactViewport(window.innerWidth < 768);
+    };
     syncDevice();
     window.addEventListener('resize', syncDevice);
     const mq = window.matchMedia?.('(pointer: coarse)');
@@ -181,6 +191,23 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
       mq?.removeEventListener?.('change', syncDevice);
     };
   }, []);
+
+  useEffect(() => {
+    const footerEl = closingFooterRef.current;
+    if (!footerEl || typeof window === 'undefined') return;
+    const measure = () => {
+      const h = Math.ceil(footerEl.getBoundingClientRect().height);
+      if (h > 0) setClosingFooterHeight(h);
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(footerEl);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [status, isCompactViewport]);
   const isGeneric = isLegacyGenericRoute || Boolean(invitation?.isGeneric);
 
   // Opening royal maroon velvet curtains state
@@ -1105,7 +1132,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
         <nav
           aria-label="Invitation sections"
           data-testid="cascade-progress-rail"
-          className="fixed left-3 sm:left-5 top-1/2 -translate-y-1/2 z-[55] hidden sm:flex flex-col items-start gap-2.5"
+          className="fixed left-3 lg:left-5 top-1/2 -translate-y-1/2 z-[55] hidden md:flex flex-col items-start gap-2.5"
         >
           {cascadeSections.map((section) => {
             const isActive = section.id === activeSectionId;
@@ -1147,7 +1174,9 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
         </nav>
       )}
 
-      {/* Middle-Right Stylized Scroll Ropes: Fixed Top Slot (Scroll Up Roll) + Fixed Bottom Slot (Scroll Down Pull Rope) */}
+      {/* Responsive Non-Overlapping Scroll Ropes:
+          - Mobile (< 768px): sleek bottom safe-area dock in a dedicated bottom channel (clears closing footer dynamically)
+          - Desktop (>= 768px): sleek middle-right vertical rail inside a dedicated symmetric right gutter */}
       {(() => {
         const ropeVisibility = getScrollRopeVisibility(
           activeSceneIndex,
@@ -1156,15 +1185,29 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
         );
         if (!ropeVisibility.showUp && !ropeVisibility.showDown) return null;
 
+        const mobileRopeBottomPx = computeMobileRopeBottomOffsetPx(
+          activeSectionId === 'closing',
+          closingFooterHeight,
+          8,
+          8
+        );
+
         return (
           <div
             data-testid="section-scroll-ropes"
-            className="fixed right-1 sm:right-4 top-1/2 -translate-y-1/2 z-[56] w-[108px] sm:w-[130px] grid grid-rows-[114px_132px] sm:grid-rows-[126px_146px] gap-2.5 sm:gap-3.5 justify-items-center items-center pointer-events-none"
+            style={
+              isCompactViewport
+                ? {
+                    bottom: `max(${mobileRopeBottomPx}px, env(safe-area-inset-bottom))`,
+                  }
+                : undefined
+            }
+            className="fixed inset-x-0 z-[56] mx-auto w-full max-w-[304px] px-3 grid grid-cols-2 gap-2.5 justify-items-center items-center pointer-events-none md:left-auto md:right-2 lg:right-3 md:top-1/2 md:-translate-y-1/2 md:bottom-auto md:mx-0 md:px-0 md:max-w-none md:w-[84px] lg:w-[92px] md:grid-cols-1 md:grid-rows-[104px_118px] lg:grid-rows-[114px_130px] md:gap-2"
           >
-            {/* Fixed Top Slot: Scroll Up Coiled Roll Rope (hidden on first section without shifting Down rope) */}
+            {/* Fixed Slot 1 (Mobile Left / Desktop Top): Scroll Up Coiled Roll Rope */}
             <div
               data-testid="section-scroll-up-slot"
-              className="row-start-1 w-full h-full flex items-center justify-center"
+              className="col-start-1 md:col-start-1 md:row-start-1 w-full h-full flex items-center justify-center"
             >
               {ropeVisibility.showUp && (
                 <button
@@ -1177,23 +1220,92 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                   data-testid="section-scroll-up-prompt"
                   aria-label="Scroll Up to previous section"
                   title="Scroll Up to previous section"
-                  className="pointer-events-auto group flex flex-col items-center cursor-pointer select-none px-1 py-1 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]"
+                  className="pointer-events-auto group flex flex-col items-center cursor-pointer select-none md:px-1 md:py-1 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]"
                 >
+                  {/* Mobile Compact Horizontal Heirloom Roll-Rope Badge (< 768px) */}
                   <span
                     aria-hidden="true"
-                    className="animate-roll-rope-up flex flex-col items-center"
+                    className={`flex md:hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[9.5px] font-semibold tracking-[0.1em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
+                      isActiveMaroon
+                        ? 'bg-[#2E050A]/92 border-[#DFBE7B]/55 text-[#FAF5EC] active:bg-[#3A070E]'
+                        : 'bg-[#FFF9E2]/96 border-[#C89D54]/80 text-[#4D0A14] active:bg-[#F9E8AE]'
+                    }`}
+                  >
+                    <svg
+                      viewBox="0 0 44 56"
+                      className="animate-roll-rope-up w-4 h-5 shrink-0 overflow-visible"
+                      fill="none"
+                    >
+                      <circle
+                        cx="4.5"
+                        cy="15"
+                        r="3"
+                        fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
+                        stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
+                        strokeWidth="1.2"
+                      />
+                      <circle
+                        cx="39.5"
+                        cy="15"
+                        r="3"
+                        fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
+                        stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
+                        strokeWidth="1.2"
+                      />
+                      <rect
+                        x="10"
+                        y="7"
+                        width="24"
+                        height="16"
+                        rx="6"
+                        fill={isActiveMaroon ? '#C89D54' : '#8C1D28'}
+                        stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
+                        strokeWidth="1.5"
+                      />
+                      <path
+                        d="M15 8.5 L13.5 21.5 M22 8 L20.5 22 M29 8.5 L27.5 21.5"
+                        stroke={isActiveMaroon ? '#FFF3D1' : '#F3DA99'}
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M22 24 V48"
+                        stroke={isActiveMaroon ? '#DFBE7B' : '#8C1D28'}
+                        strokeWidth="3.8"
+                        strokeLinecap="round"
+                      />
+                      <circle
+                        cx="22"
+                        cy="50"
+                        r="4"
+                        fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
+                        stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
+                        strokeWidth="1.2"
+                      />
+                    </svg>
+                    <ChevronUp
+                      className={`w-3 h-3 shrink-0 ${
+                        isActiveMaroon ? 'text-[#DFBE7B]' : 'text-[#9E2A2B]'
+                      }`}
+                    />
+                    <span>Scroll Up</span>
+                  </span>
+
+                  {/* Desktop Vertical Coiled Roll Rope (>= 768px) */}
+                  <span
+                    aria-hidden="true"
+                    className="hidden md:flex animate-roll-rope-up flex-col items-center"
                   >
                     <span className="flex flex-col items-center transition-transform duration-200 group-hover:-translate-y-1.5 group-active:-translate-y-2.5">
-                      {/* Clear "Scroll Up" Tag Above Coiled Roll */}
                       <span
-                        className={`mb-1 inline-flex items-center gap-0.5 rounded-md border px-1.5 sm:px-2 py-0.5 text-[8px] sm:text-[9px] font-semibold tracking-[0.11em] sm:tracking-[0.13em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
+                        className={`mb-1 inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[8px] lg:text-[8.5px] font-semibold tracking-[0.09em] lg:tracking-[0.11em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
                           isActiveMaroon
                             ? 'bg-[#2E050A]/88 border-[#DFBE7B]/55 text-[#FAF5EC] group-hover:bg-[#3A070E] group-hover:border-[#F3DA99]'
                             : 'bg-[#FFF9E2]/95 border-[#C89D54]/75 text-[#4D0A14] group-hover:bg-[#F9E8AE] group-hover:border-[#9E2A2B]/65'
                         }`}
                       >
                         <ChevronUp
-                          className={`w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 ${
+                          className={`w-2.5 h-2.5 shrink-0 ${
                             isActiveMaroon ? 'text-[#DFBE7B]' : 'text-[#9E2A2B]'
                           }`}
                           aria-hidden="true"
@@ -1201,13 +1313,11 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                         <span>Scroll Up</span>
                       </span>
 
-                      {/* Coiled Rope Roll / Royal Winch Spool + Trailing Braided Rope */}
                       <svg
                         viewBox="0 0 44 80"
-                        className="w-9 h-[68px] sm:w-10 sm:h-[78px] overflow-visible drop-shadow-[0_4px_8px_rgba(35,10,14,0.28)]"
+                        className="w-8 h-[60px] lg:w-9 lg:h-[70px] overflow-visible drop-shadow-[0_4px_8px_rgba(35,10,14,0.28)]"
                         fill="none"
                       >
-                        {/* Turned Brass End-Cap Finials on Left & Right of Scroll Roll */}
                         <circle
                           cx="4.5"
                           cy="16"
@@ -1224,7 +1334,6 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                           stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
                           strokeWidth="1.1"
                         />
-                        {/* Horizontal Carved Scroll Rod / Spindle */}
                         <rect
                           x="6.5"
                           y="13.5"
@@ -1235,7 +1344,6 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                           stroke={isActiveMaroon ? '#5C101B' : '#DFBE7B'}
                           strokeWidth="1"
                         />
-                        {/* Coiled Rope Roll Barrel Wrapped Around the Spindle */}
                         <rect
                           x="10"
                           y="7.5"
@@ -1246,14 +1354,12 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                           stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
                           strokeWidth="1.35"
                         />
-                        {/* Diagonal Wound Rope Coils Across the Roll */}
                         <path
                           d="M14 8.5 L12.5 23.5 M18 8 L16.5 24 M22 8 L20.5 24 M26 8 L24.5 24 M30 8.5 L28.5 23.5"
                           stroke={isActiveMaroon ? '#FFF3D1' : '#F3DA99'}
                           strokeWidth="1.5"
                           strokeLinecap="round"
                         />
-                        {/* Subtle Coil Shading Grooves */}
                         <path
                           d="M16 9 L14.8 23 M20 8.5 L18.8 23.5 M24 8.5 L22.8 23.5 M28 9 L26.8 23"
                           stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
@@ -1261,7 +1367,6 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                           strokeLinecap="round"
                           opacity="0.55"
                         />
-                        {/* Collar Guide Below Roll */}
                         <rect
                           x="17.5"
                           y="24.5"
@@ -1272,21 +1377,18 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                           stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
                           strokeWidth="1"
                         />
-                        {/* Braided Rope Winding Upward Into the Roll */}
                         <path
                           d="M22 29 V68"
                           stroke={isActiveMaroon ? '#DFBE7B' : '#8C1D28'}
                           strokeWidth="3.5"
                           strokeLinecap="round"
                         />
-                        {/* Braided Twists Along Cord */}
                         <path
                           d="M19.2 35 L24.8 41 M19.2 44 L24.8 50 M19.2 53 L24.8 59"
                           stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
                           strokeWidth="1.35"
                           strokeLinecap="round"
                         />
-                        {/* Small Gold End-Knot Bead at Rope Tail */}
                         <circle
                           cx="22"
                           cy="70.5"
@@ -1302,10 +1404,10 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
               )}
             </div>
 
-            {/* Fixed Bottom Slot: Scroll Down Pull Rope (hidden on last section without shifting Up rope) */}
+            {/* Fixed Slot 2 (Mobile Right / Desktop Bottom): Scroll Down Pull Rope */}
             <div
               data-testid="section-scroll-down-slot"
-              className="row-start-2 w-full h-full flex items-center justify-center"
+              className="col-start-2 md:col-start-1 md:row-start-2 w-full h-full flex items-center justify-center"
             >
               {ropeVisibility.showDown && (
                 <button
@@ -1318,105 +1420,150 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                   data-testid="section-scroll-prompt"
                   aria-label="Scroll Down to next section"
                   title="Scroll Down to next section"
-                  className="pointer-events-auto group flex flex-col items-center cursor-pointer select-none px-1 py-1 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]"
+                  className="pointer-events-auto group flex flex-col items-center cursor-pointer select-none md:px-1 md:py-1 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]"
                 >
-                  {/* Anchored Ornate Gold Brass Mount Ring */}
+                  {/* Mobile Compact Horizontal Heirloom Pull-Rope Badge (< 768px) */}
                   <span
                     aria-hidden="true"
-                    className={`relative z-10 w-3.5 h-3.5 rounded-full border-2 shadow-sm transition-colors ${
+                    className={`flex md:hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[9.5px] font-semibold tracking-[0.1em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
                       isActiveMaroon
-                        ? 'border-[#F3DA99] bg-[#3A070E]'
-                        : 'border-[#9E2A2B] bg-[#FFF9E2]'
+                        ? 'bg-[#2E050A]/92 border-[#DFBE7B]/55 text-[#FAF5EC] active:bg-[#3A070E]'
+                        : 'bg-[#FFF9E2]/96 border-[#C89D54]/80 text-[#4D0A14] active:bg-[#F9E8AE]'
                     }`}
-                  />
+                  >
+                    <svg
+                      viewBox="0 0 36 86"
+                      className="animate-pull-rope-tug w-3.5 h-5 shrink-0 overflow-visible"
+                      fill="none"
+                    >
+                      <circle
+                        cx="18"
+                        cy="8"
+                        r="5.5"
+                        fill={isActiveMaroon ? '#3A070E' : '#FFF9E2'}
+                        stroke={isActiveMaroon ? '#F3DA99' : '#9E2A2B'}
+                        strokeWidth="2.5"
+                      />
+                      <path
+                        d="M18 14 V48"
+                        stroke={isActiveMaroon ? '#DFBE7B' : '#8C1D28'}
+                        strokeWidth="4.2"
+                        strokeLinecap="round"
+                      />
+                      <ellipse
+                        cx="18"
+                        cy="53"
+                        rx="6.5"
+                        ry="5"
+                        fill={isActiveMaroon ? '#DFBE7B' : '#7F1924'}
+                        stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
+                        strokeWidth="1.4"
+                      />
+                      <path
+                        d="M12.5 58 L9 81 C12.5 83.5 15.2 84.5 18 84.5 C20.8 84.5 23.5 83.5 27 81 L23.5 58 Z"
+                        fill={isActiveMaroon ? '#C89D54' : '#9E2A2B'}
+                        stroke={isActiveMaroon ? '#F3DA99' : '#DFBE7B'}
+                        strokeWidth="1.3"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    <span>Scroll Down</span>
+                    <ChevronDown
+                      className={`w-3 h-3 shrink-0 ${
+                        isActiveMaroon ? 'text-[#DFBE7B]' : 'text-[#9E2A2B]'
+                      }`}
+                    />
+                  </span>
 
-                  {/* Animated Pulling Braided Cord + Royal Tassel Assembly */}
+                  {/* Desktop Vertical Braided Pull Rope + Royal Tassel (>= 768px) */}
                   <span
                     aria-hidden="true"
-                    className="animate-pull-rope-tug -mt-0.5 flex flex-col items-center"
+                    className="hidden md:flex flex-col items-center"
                   >
-                    <span className="flex flex-col items-center transition-transform duration-200 group-hover:translate-y-1.5 group-active:translate-y-2.5">
-                      <svg
-                        viewBox="0 0 36 108"
-                        className="w-8 h-[76px] sm:w-9 sm:h-[88px] overflow-visible drop-shadow-[0_4px_8px_rgba(35,10,14,0.28)]"
-                        fill="none"
-                      >
-                        {/* Core Braided Cord */}
-                        <path
-                          d="M18 2 V62"
-                          stroke={isActiveMaroon ? '#DFBE7B' : '#8C1D28'}
-                          strokeWidth="3.5"
-                          strokeLinecap="round"
-                        />
-                        {/* Braided Twists Along Cord */}
-                        <path
-                          d="M15.2 8 L20.8 14 M15.2 18 L20.8 24 M15.2 28 L20.8 34 M15.2 38 L20.8 44 M15.2 48 L20.8 54"
-                          stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
-                          strokeWidth="1.35"
-                          strokeLinecap="round"
-                        />
-                        {/* Decorative Gold Collar Bead Above Tassel */}
-                        <rect
-                          x="13.5"
-                          y="60"
-                          width="9"
-                          height="5.5"
-                          rx="2.5"
-                          fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
-                          stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
-                          strokeWidth="1"
-                        />
-                        {/* Sculpted Royal Tassel Crown Knob */}
-                        <ellipse
-                          cx="18"
-                          cy="70"
-                          rx="6.2"
-                          ry="5.2"
-                          fill={isActiveMaroon ? '#DFBE7B' : '#7F1924'}
-                          stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
-                          strokeWidth="1.2"
-                        />
-                        {/* Gold Tie Band */}
-                        <rect
-                          x="12.5"
-                          y="74.5"
-                          width="11"
-                          height="3"
-                          rx="1.5"
-                          fill={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
-                        />
-                        {/* Flared Silk Tassel Skirt & Individual Fringe Strands */}
-                        <path
-                          d="M13 77.5 L9.5 101 C12.5 103.5 15.2 104.5 18 104.5 C20.8 104.5 23.5 103.5 26.5 101 L23 77.5 Z"
-                          fill={isActiveMaroon ? '#C89D54' : '#9E2A2B'}
-                          stroke={isActiveMaroon ? '#F3DA99' : '#DFBE7B'}
-                          strokeWidth="1.1"
-                          strokeLinejoin="round"
-                        />
-                        <path
-                          d="M14.5 79 L12.5 101.5 M16.8 79 L16.2 103.5 M19.2 79 L19.8 103.5 M21.5 79 L23.5 101.5"
-                          stroke={isActiveMaroon ? '#5C101B' : '#F3DA99'}
-                          strokeWidth="0.95"
-                          strokeLinecap="round"
-                          opacity="0.7"
-                        />
-                      </svg>
+                    <span
+                      className={`relative z-10 w-3 h-3 rounded-full border-2 shadow-sm transition-colors ${
+                        isActiveMaroon
+                          ? 'border-[#F3DA99] bg-[#3A070E]'
+                          : 'border-[#9E2A2B] bg-[#FFF9E2]'
+                      }`}
+                    />
+                    <span className="animate-pull-rope-tug -mt-0.5 flex flex-col items-center">
+                      <span className="flex flex-col items-center transition-transform duration-200 group-hover:translate-y-1.5 group-active:translate-y-2.5">
+                        <svg
+                          viewBox="0 0 36 108"
+                          className="w-7 h-[68px] lg:w-8 lg:h-[78px] overflow-visible drop-shadow-[0_4px_8px_rgba(35,10,14,0.28)]"
+                          fill="none"
+                        >
+                          <path
+                            d="M18 2 V62"
+                            stroke={isActiveMaroon ? '#DFBE7B' : '#8C1D28'}
+                            strokeWidth="3.5"
+                            strokeLinecap="round"
+                          />
+                          <path
+                            d="M15.2 8 L20.8 14 M15.2 18 L20.8 24 M15.2 28 L20.8 34 M15.2 38 L20.8 44 M15.2 48 L20.8 54"
+                            stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
+                            strokeWidth="1.35"
+                            strokeLinecap="round"
+                          />
+                          <rect
+                            x="13.5"
+                            y="60"
+                            width="9"
+                            height="5.5"
+                            rx="2.5"
+                            fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
+                            stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
+                            strokeWidth="1"
+                          />
+                          <ellipse
+                            cx="18"
+                            cy="70"
+                            rx="6.2"
+                            ry="5.2"
+                            fill={isActiveMaroon ? '#DFBE7B' : '#7F1924'}
+                            stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
+                            strokeWidth="1.2"
+                          />
+                          <rect
+                            x="12.5"
+                            y="74.5"
+                            width="11"
+                            height="3"
+                            rx="1.5"
+                            fill={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
+                          />
+                          <path
+                            d="M13 77.5 L9.5 101 C12.5 103.5 15.2 104.5 18 104.5 C20.8 104.5 23.5 103.5 26.5 101 L23 77.5 Z"
+                            fill={isActiveMaroon ? '#C89D54' : '#9E2A2B'}
+                            stroke={isActiveMaroon ? '#F3DA99' : '#DFBE7B'}
+                            strokeWidth="1.1"
+                            strokeLinejoin="round"
+                          />
+                          <path
+                            d="M14.5 79 L12.5 101.5 M16.8 79 L16.2 103.5 M19.2 79 L19.8 103.5 M21.5 79 L23.5 101.5"
+                            stroke={isActiveMaroon ? '#5C101B' : '#F3DA99'}
+                            strokeWidth="0.95"
+                            strokeLinecap="round"
+                            opacity="0.7"
+                          />
+                        </svg>
 
-                      {/* Clear "Scroll Down" Tag Beneath Tassel */}
-                      <span
-                        className={`mt-1 inline-flex items-center gap-0.5 rounded-md border px-1.5 sm:px-2 py-0.5 text-[8px] sm:text-[9px] font-semibold tracking-[0.11em] sm:tracking-[0.13em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
-                          isActiveMaroon
-                            ? 'bg-[#2E050A]/88 border-[#DFBE7B]/55 text-[#FAF5EC] group-hover:bg-[#3A070E] group-hover:border-[#F3DA99]'
-                            : 'bg-[#FFF9E2]/95 border-[#C89D54]/75 text-[#4D0A14] group-hover:bg-[#F9E8AE] group-hover:border-[#9E2A2B]/65'
-                        }`}
-                      >
-                        <span>Scroll Down</span>
-                        <ChevronDown
-                          className={`w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 ${
-                            isActiveMaroon ? 'text-[#DFBE7B]' : 'text-[#9E2A2B]'
+                        <span
+                          className={`mt-1 inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[8px] lg:text-[8.5px] font-semibold tracking-[0.09em] lg:tracking-[0.11em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
+                            isActiveMaroon
+                              ? 'bg-[#2E050A]/88 border-[#DFBE7B]/55 text-[#FAF5EC] group-hover:bg-[#3A070E] group-hover:border-[#F3DA99]'
+                              : 'bg-[#FFF9E2]/95 border-[#C89D54]/75 text-[#4D0A14] group-hover:bg-[#F9E8AE] group-hover:border-[#9E2A2B]/65'
                           }`}
-                          aria-hidden="true"
-                        />
+                        >
+                          <span>Scroll Down</span>
+                          <ChevronDown
+                            className={`w-2.5 h-2.5 shrink-0 ${
+                              isActiveMaroon ? 'text-[#DFBE7B]' : 'text-[#9E2A2B]'
+                            }`}
+                            aria-hidden="true"
+                          />
+                        </span>
                       </span>
                     </span>
                   </span>
@@ -1494,7 +1641,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
               ref={(el) => {
                 stageRefs.current.hero = el;
               }}
-              className="w-full max-w-6xl mx-auto min-h-full [@media(min-width:768px)_and_(min-height:580px)]:h-full overflow-x-hidden overflow-y-clip flex flex-col items-center justify-between gap-1 sm:gap-2 px-4 sm:px-8 pt-14 sm:pt-[68px] [@media(min-width:768px)_and_(max-height:720px)]:pt-6 pb-2 sm:pb-3.5"
+              className="w-full max-w-6xl mx-auto min-h-full [@media(min-width:768px)_and_(min-height:580px)]:h-full overflow-x-hidden overflow-y-clip flex flex-col items-center justify-between gap-1 sm:gap-2 px-4 sm:px-6 md:px-[116px] lg:px-[132px] pt-12 sm:pt-[64px] [@media(max-width:767px)_and_(max-height:700px)]:pt-10 [@media(min-width:768px)_and_(max-height:720px)]:pt-6 pb-[68px] md:pb-3.5"
             >
               {/* Upper/Center Editorial Lockup */}
               <div
@@ -1596,9 +1743,9 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                 data-parallax-section="hero"
                 data-parallax-speed="0.24"
                 data-parallax-max="70"
-                className="w-full max-w-6xl mx-auto px-1.5 sm:px-8 md:px-12 py-0 shrink-0"
+                className="w-full max-w-6xl mx-auto px-1.5 sm:px-4 md:px-0 py-0 shrink-0"
               >
-                <div className="grid grid-cols-[minmax(100px,116px)_minmax(0,1fr)_minmax(100px,116px)] sm:grid-cols-[minmax(154px,178px)_minmax(0,1fr)_minmax(154px,178px)] md:grid-cols-[minmax(176px,204px)_minmax(0,1fr)_minmax(176px,204px)] lg:grid-cols-[minmax(198px,224px)_minmax(0,1fr)_minmax(198px,224px)] items-center gap-x-1 sm:gap-x-6 md:gap-x-8">
+                <div className="grid grid-cols-[minmax(98px,114px)_minmax(0,1fr)_minmax(98px,114px)] sm:grid-cols-[minmax(136px,164px)_minmax(0,1fr)_minmax(136px,164px)] md:grid-cols-[minmax(144px,178px)_minmax(0,1fr)_minmax(144px,178px)] lg:grid-cols-[minmax(180px,214px)_minmax(0,1fr)_minmax(180px,214px)] items-center gap-x-1 sm:gap-x-5 md:gap-x-6 lg:gap-x-8">
                   <div className="justify-self-center sm:justify-self-start">
                     <RevealFromSide
                       from="bottom-left"
@@ -1659,8 +1806,8 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                   </div>
                 </div>
 
-                {/* Centered Scroll Cue cleanly below the flanking characters row */}
-                <div className="mt-1 sm:mt-2 pb-0.5 sm:pb-1 flex justify-center">
+                {/* Centered Scroll Cue cleanly below the flanking characters row on desktop */}
+                <div className="mt-1 sm:mt-2 pb-0.5 sm:pb-1 hidden md:flex justify-center">
                   <RevealFromSide
                     from="up"
                     delayMs={640}
@@ -1728,13 +1875,13 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
               ref={(el) => {
                 stageRefs.current['bride-and-groom'] = el;
               }}
-              className="w-full max-w-[1280px] mx-auto h-full overflow-hidden px-2.5 sm:px-6 lg:px-8 pt-14 sm:pt-14 lg:pt-[58px] [@media(max-height:760px)]:pt-8 [@media(max-height:680px)]:pt-6 pb-4 sm:pb-6 lg:pb-7 [@media(max-height:760px)]:pb-4 [@media(max-height:680px)]:pb-3 flex flex-col items-center"
+              className="w-full max-w-[1280px] mx-auto h-full overflow-hidden px-2.5 sm:px-6 md:px-[116px] lg:px-[132px] pt-12 sm:pt-12 md:pt-[58px] [@media(max-height:760px)]:pt-8 [@media(max-height:680px)]:pt-6 pb-[64px] md:pb-7 [@media(max-height:760px)]:md:pb-4 [@media(max-height:680px)]:md:pb-3 flex flex-col items-center"
             >
               <div
                 data-parallax-section="bride-and-groom"
                 data-parallax-speed="0.12"
                 data-parallax-max="36"
-                className="w-full max-w-[920px] mx-auto text-center mt-14 sm:mt-11 lg:mt-[52px] [@media(max-height:760px)]:mt-6 [@media(max-height:680px)]:mt-9 mb-1 sm:mb-2 lg:mb-2 shrink-0 px-2"
+                className="w-full max-w-[920px] mx-auto text-center mt-5 sm:mt-8 md:mt-[44px] lg:mt-[52px] [@media(max-height:760px)]:mt-5 [@media(max-height:680px)]:mt-6 mb-1 sm:mb-2 lg:mb-2 shrink-0 px-2"
               >
                 <RevealFromSide
                   from="down"
@@ -1765,7 +1912,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
 
               <div className="flex-1 min-h-0 w-full flex items-center justify-center">
                 {/* Desktop: Commanding Groom (LEFT), Scaled Sacred Yagya Bonfire (CENTER), Commanding Bride (RIGHT) */}
-                <div className="hidden md:grid grid-cols-[minmax(220px,330px)_minmax(180px,250px)_minmax(220px,330px)] lg:grid-cols-[minmax(270px,370px)_minmax(210px,280px)_minmax(270px,370px)] xl:grid-cols-[minmax(290px,390px)_minmax(220px,300px)_minmax(290px,390px)] justify-center items-end gap-2 lg:gap-4 xl:gap-6 w-full max-h-full">
+                <div className="hidden md:grid grid-cols-[minmax(145px,270px)_minmax(110px,195px)_minmax(145px,270px)] lg:grid-cols-[minmax(190px,310px)_minmax(150px,230px)_minmax(190px,310px)] xl:grid-cols-[minmax(270px,380px)_minmax(210px,290px)_minmax(270px,380px)] justify-center items-end gap-2 lg:gap-4 xl:gap-6 w-full max-h-full">
                   <div
                     data-parallax-section="bride-and-groom"
                     data-parallax-speed="0.22"
@@ -1854,7 +2001,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                       />
                     </RevealFromSide>
 
-                    <div className="h-[clamp(210px,min(44dvh,94vw),385px)] sm:h-[clamp(255px,48dvh,435px)] flex items-end justify-center pb-1.5 overflow-visible">
+                    <div className="h-[clamp(184px,min(39dvh,88vw),340px)] sm:h-[clamp(225px,44dvh,390px)] flex items-end justify-center pb-1.5 overflow-visible">
                       <RevealFromSide
                         from="up"
                         delayMs={220}
@@ -1934,7 +2081,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
               ref={(el) => {
                 stageRefs.current['us-through-the-years'] = el;
               }}
-              className="w-full max-w-[920px] mx-auto min-h-full [@media(min-width:768px)_and_(min-height:580px)]:h-full overflow-x-hidden overflow-y-clip px-4 sm:px-6 lg:px-8 pt-14 sm:pt-14 lg:pt-[58px] [@media(max-height:760px)]:pt-8 [@media(max-height:680px)]:pt-6 pb-4 sm:pb-6 lg:pb-7 [@media(max-height:760px)]:pb-4 [@media(max-height:680px)]:pb-3 flex flex-col items-center"
+              className="w-full max-w-[920px] mx-auto min-h-full [@media(min-width:768px)_and_(min-height:580px)]:h-full overflow-x-hidden overflow-y-clip px-4 sm:px-6 md:px-[104px] lg:px-[118px] pt-12 sm:pt-12 md:pt-[58px] [@media(max-height:760px)]:pt-8 [@media(max-height:680px)]:pt-6 pb-[64px] md:pb-7 [@media(max-height:760px)]:md:pb-4 [@media(max-height:680px)]:md:pb-3 flex flex-col items-center"
             >
               <div
                 data-parallax-section="us-through-the-years"
@@ -2059,9 +2206,9 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                   }}
                   className={`w-full ${
                     ev.combinedSides ? 'max-w-4xl' : 'max-w-2xl'
-                  } mx-auto h-full overflow-hidden flex flex-col justify-center px-3 sm:px-8 ${
+                  } mx-auto h-full overflow-hidden flex flex-col justify-center px-3 sm:px-6 md:px-[116px] lg:px-[132px] ${
                     onBackToStudio ? 'pt-[68px] sm:pt-[44px]' : 'pt-[34px] sm:pt-[44px]'
-                  } pb-[54px] sm:pb-[58px]`}
+                  } pb-[106px] md:pb-[58px]`}
                 >
                   <div
                     data-parallax-section={sceneId}
@@ -2082,7 +2229,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                         data-event-side={ev.resolvedSide}
                         className={`w-full h-full max-h-[780px] min-h-0 ${
                           ev.combinedSides
-                            ? 'max-w-[440px] sm:max-w-[680px] lg:max-w-[740px] px-3 py-2.5 sm:px-6 sm:py-4'
+                            ? 'max-w-[440px] sm:max-w-[660px] lg:max-w-[680px] xl:max-w-[740px] px-3 py-2.5 sm:px-6 sm:py-4'
                             : 'max-w-[420px] sm:max-w-[480px] px-4 py-3 sm:px-6 sm:py-4'
                         } rounded-2xl border border-[#DFBE7B]/85 bg-[#FFF9E2]/96 shadow-[0_18px_48px_rgba(127,25,36,0.10)] text-center select-text flex flex-col items-center`}
                       >
@@ -2357,7 +2504,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
             {/* Fixed Top Editorial Chapter Header */}
             <div
               data-testid="celebrations-fixed-header"
-              className={`shrink-0 mx-4 sm:mx-20 pb-1 px-2 flex items-center justify-center bg-gradient-to-b from-[#FDF3D0]/95 via-[#FDF3D0]/80 to-transparent ${
+              className={`shrink-0 mx-4 sm:mx-16 md:mx-[108px] lg:mx-[122px] pb-1 px-2 flex items-center justify-center bg-gradient-to-b from-[#FDF3D0]/95 via-[#FDF3D0]/80 to-transparent ${
                 onBackToStudio ? 'pt-[46px] sm:pt-3.5' : 'pt-2.5 sm:pt-3.5'
               }`}
             >
@@ -2368,7 +2515,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
 
             {/* Fixed Bottom Centered Event Numberline / Chapter Switcher */}
             {eventDetails.length > 1 ? (
-              <div className="shrink-0 flex justify-center mx-10 sm:mx-16 px-2 mb-2.5 sm:mb-3.5 pt-1 pb-0.5 bg-gradient-to-t from-[#FDF3D0]/90 via-[#FDF3D0]/65 to-transparent">
+              <div className="shrink-0 flex justify-center mx-4 sm:mx-12 md:mx-[108px] lg:mx-[122px] px-2 mb-[58px] md:mb-3.5 pt-1 pb-0.5 bg-gradient-to-t from-[#FDF3D0]/90 via-[#FDF3D0]/65 to-transparent">
                 <div
                   ref={celebrationsNumberlineRef}
                   data-testid="celebrations-fixed-numberline"
@@ -2510,7 +2657,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                 ref={(el) => {
                   stageRefs.current.countdown = el;
                 }}
-                className="w-full max-w-3xl mx-auto min-h-full [@media(min-width:768px)_and_(min-height:580px)]:h-full overflow-x-hidden overflow-y-clip flex flex-col px-6 pt-14 pb-10 sm:pt-16 sm:pb-10 [@media(min-width:768px)_and_(max-height:720px)]:pt-8 [@media(min-width:768px)_and_(max-height:720px)]:pb-6"
+                className="w-full max-w-3xl mx-auto min-h-full [@media(min-width:768px)_and_(min-height:580px)]:h-full overflow-x-hidden overflow-y-clip flex flex-col px-6 md:px-[104px] lg:px-[118px] pt-14 pb-[72px] md:pt-16 md:pb-10 [@media(min-width:768px)_and_(max-height:720px)]:pt-8 [@media(min-width:768px)_and_(max-height:720px)]:pb-6"
               >
                 <div className="my-auto w-full">
                   <div
@@ -2671,7 +2818,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
               }}
               className="w-full h-full grid grid-rows-[minmax(0,1fr)_auto] overflow-hidden"
             >
-              <div className="relative min-h-0 overflow-y-auto overflow-x-hidden flex flex-col px-5 sm:px-8 pt-14 pb-4 sm:pt-7 sm:pb-4 [@media(max-height:830px)]:sm:pt-5 [@media(max-height:830px)]:sm:pb-3 [@media(max-height:740px)]:pt-4 [@media(max-height:740px)]:pb-2.5 [@media(max-width:639px)_and_(max-height:760px)]:pt-12 text-center">
+              <div className="relative min-h-0 overflow-y-auto overflow-x-hidden flex flex-col px-4 sm:px-8 md:px-[116px] lg:px-[132px] pt-12 pb-[68px] md:pt-7 md:pb-4 [@media(max-height:830px)]:md:pt-5 [@media(max-height:830px)]:md:pb-3 [@media(max-height:740px)]:md:pt-4 [@media(max-height:740px)]:md:pb-2.5 [@media(max-width:767px)_and_(max-height:700px)]:pt-7 [@media(max-width:767px)_and_(max-height:700px)]:pb-[58px] text-center">
                 {/* Delicate antique-gold hairline museum frame above the footer */}
                 <div
                   aria-hidden="true"
@@ -2690,17 +2837,17 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                       durationMs={840}
                       forceVisible={showClosingAmbient}
                     >
-                      <LotusEmblem className="w-12 h-8 sm:w-15 sm:h-9 [@media(max-height:830px)]:sm:w-12 [@media(max-height:830px)]:sm:h-7 [@media(max-height:740px)]:w-10 [@media(max-height:740px)]:h-6 mx-auto text-[#C89D54]" />
-                      <p className="mt-2 sm:mt-2.5 [@media(max-height:740px)]:mt-1.5 font-editorial italic text-[23px] sm:text-[31px] lg:text-[36px] [@media(max-height:830px)]:lg:text-[32px] [@media(max-height:740px)]:text-[24px] [@media(max-height:660px)]:text-[20px] text-[#4C373A] leading-snug text-balance">
+                      <LotusEmblem className="w-12 h-8 sm:w-15 sm:h-9 [@media(max-height:830px)]:sm:w-12 [@media(max-height:830px)]:sm:h-7 [@media(max-height:740px)]:w-10 [@media(max-height:740px)]:h-6 [@media(max-height:700px)]:w-8 [@media(max-height:700px)]:h-5 mx-auto text-[#C89D54]" />
+                      <p className="mt-2 sm:mt-2.5 [@media(max-height:740px)]:mt-1.5 [@media(max-height:700px)]:mt-1 font-editorial italic text-[23px] sm:text-[31px] lg:text-[36px] [@media(max-height:830px)]:lg:text-[32px] [@media(max-height:740px)]:text-[22px] [@media(max-height:700px)]:text-[16.5px] text-[#4C373A] leading-snug text-balance">
                         Please grace us with your presence at the celebrations.
                       </p>
-                      <p className="mt-1 sm:mt-1.5 [@media(max-height:740px)]:mt-1 font-editorial italic text-[23px] sm:text-[31px] lg:text-[36px] [@media(max-height:830px)]:lg:text-[32px] [@media(max-height:740px)]:text-[24px] [@media(max-height:660px)]:text-[20px] text-[#4C373A] leading-snug text-balance">
+                      <p className="mt-1 sm:mt-1.5 [@media(max-height:740px)]:mt-0.5 font-editorial italic text-[23px] sm:text-[31px] lg:text-[36px] [@media(max-height:830px)]:lg:text-[32px] [@media(max-height:740px)]:text-[22px] [@media(max-height:700px)]:text-[16.5px] text-[#4C373A] leading-snug text-balance">
                         Your presence is the greatest blessing.
                       </p>
 
-                      <AlpanaDivider className="w-44 sm:w-60 mx-auto my-2.5 sm:my-3.5 [@media(max-height:830px)]:sm:my-2.5 [@media(max-height:740px)]:my-2 text-[#C89D54]" />
+                      <AlpanaDivider className="w-44 sm:w-60 mx-auto my-2.5 sm:my-3.5 [@media(max-height:830px)]:sm:my-2.5 [@media(max-height:740px)]:my-2 [@media(max-height:700px)]:my-1 text-[#C89D54]" />
 
-                      <p className="text-[11px] sm:text-[13px] font-medium tracking-[0.28em] uppercase text-[#8E7679]">
+                      <p className="text-[11px] sm:text-[13px] [@media(max-height:700px)]:text-[9.5px] font-medium tracking-[0.28em] uppercase text-[#8E7679]">
                         With love &amp; regards
                       </p>
 
@@ -2708,12 +2855,12 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
 
                       <p
                         data-testid="closing-family-signature"
-                        className="mt-2.5 sm:mt-3 [@media(max-height:830px)]:sm:mt-2 [@media(max-height:740px)]:mt-1.5 font-editorial text-[26px] sm:text-[36px] lg:text-[42px] [@media(max-height:830px)]:lg:text-[36px] [@media(max-height:740px)]:text-[28px] [@media(max-height:660px)]:text-[24px] font-medium text-[#4D0A14] leading-tight"
+                        className="mt-2.5 sm:mt-3 [@media(max-height:830px)]:sm:mt-2 [@media(max-height:740px)]:mt-1.5 [@media(max-height:700px)]:mt-1 font-editorial text-[26px] sm:text-[36px] lg:text-[42px] [@media(max-height:830px)]:lg:text-[36px] [@media(max-height:740px)]:text-[26px] [@media(max-height:700px)]:text-[20px] font-medium text-[#4D0A14] leading-tight"
                       >
                         The Bhattacharya and Kundu Family
                       </p>
 
-                      <p className="mt-1 text-xs sm:text-[14px] font-medium tracking-[0.2em] text-[#8E7679]">
+                      <p className="mt-1 [@media(max-height:700px)]:mt-0.5 text-xs [@media(max-height:700px)]:text-[10.5px] sm:text-[14px] font-medium tracking-[0.2em] text-[#8E7679]">
                         #MedhaWedsSaptarshi
                       </p>
                     </RevealFromSide>
@@ -2727,16 +2874,16 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                       {/* Side-by-Side Family Contact Buttons: Bhattacharya Family (Left) & Kundu Family (Right) */}
                       <div
                         data-testid="family-contact-buttons"
-                        className="mt-3.5 sm:mt-4 [@media(max-height:830px)]:sm:mt-3 [@media(max-height:740px)]:mt-2.5 grid grid-cols-2 gap-2.5 sm:gap-4 max-w-xl mx-auto"
+                        className="mt-3.5 sm:mt-4 [@media(max-height:830px)]:sm:mt-3 [@media(max-height:740px)]:mt-2.5 [@media(max-height:700px)]:mt-1.5 grid grid-cols-2 gap-2 sm:gap-4 max-w-xl mx-auto"
                       >
                         <button
                           type="button"
                           onClick={() => setActiveContactFamily('bhattacharya')}
                           data-testid="contact-bhattacharya-button"
-                          className="inline-flex items-center justify-center gap-2 min-h-[46px] sm:min-h-[48px] [@media(max-height:830px)]:sm:min-h-[44px] [@media(max-height:700px)]:min-h-[40px] rounded-xl border border-[#DFBE7B] bg-[#FFF9E2] px-3 sm:px-5 py-2 text-xs sm:text-[13px] font-semibold text-[#4D0A14] shadow-xs hover:border-[#9E2A2B]/60 hover:bg-[#F9E8AE] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9E2A2B]"
+                          className="inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-[46px] sm:min-h-[48px] [@media(max-height:830px)]:sm:min-h-[44px] [@media(max-height:700px)]:min-h-[34px] [@media(max-height:700px)]:py-1 rounded-xl border border-[#DFBE7B] bg-[#FFF9E2] px-2 sm:px-5 py-2 text-[11px] sm:text-[13px] font-semibold text-[#4D0A14] shadow-xs hover:border-[#9E2A2B]/60 hover:bg-[#F9E8AE] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9E2A2B]"
                         >
                           <Phone
-                            className="w-4 h-4 text-[#9E2A2B] shrink-0"
+                            className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9E2A2B] shrink-0"
                             aria-hidden="true"
                           />
                           <span className="leading-tight">
@@ -2748,21 +2895,21 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                           type="button"
                           onClick={() => setActiveContactFamily('kundu')}
                           data-testid="contact-kundu-button"
-                          className="inline-flex items-center justify-center gap-2 min-h-[46px] sm:min-h-[48px] [@media(max-height:830px)]:sm:min-h-[44px] [@media(max-height:700px)]:min-h-[40px] rounded-xl border border-[#DFBE7B] bg-[#FFF9E2] px-3 sm:px-5 py-2 text-xs sm:text-[13px] font-semibold text-[#4D0A14] shadow-xs hover:border-[#9E2A2B]/60 hover:bg-[#F9E8AE] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9E2A2B]"
+                          className="inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-[46px] sm:min-h-[48px] [@media(max-height:830px)]:sm:min-h-[44px] [@media(max-height:700px)]:min-h-[34px] [@media(max-height:700px)]:py-1 rounded-xl border border-[#DFBE7B] bg-[#FFF9E2] px-2 sm:px-5 py-2 text-[11px] sm:text-[13px] font-semibold text-[#4D0A14] shadow-xs hover:border-[#9E2A2B]/60 hover:bg-[#F9E8AE] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9E2A2B]"
                         >
                           <Phone
-                            className="w-4 h-4 text-[#9E2A2B] shrink-0"
+                            className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#9E2A2B] shrink-0"
                             aria-hidden="true"
                           />
                           <span className="leading-tight">Contact Kundu Family</span>
                         </button>
                       </div>
 
-                      <div className="mt-3 sm:mt-3.5 [@media(max-height:830px)]:sm:mt-2.5 flex justify-center">
+                      <div className="mt-3 sm:mt-3.5 [@media(max-height:830px)]:sm:mt-2.5 [@media(max-height:700px)]:mt-1.5 flex justify-center">
                         <button
                           type="button"
                           onClick={() => scrollToSection('hero')}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#E6D194] bg-[#FFF9E2]/90 px-4 py-1.5 sm:px-5 sm:py-1.5 text-[10.5px] sm:text-[11px] font-semibold tracking-[0.22em] uppercase text-[#6B4A23] hover:border-[#9E2A2B]/45 hover:text-[#4D0A14] transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#E6D194] bg-[#FFF9E2]/90 px-4 py-1.5 [@media(max-height:700px)]:py-1 sm:px-5 sm:py-1.5 text-[10px] sm:text-[11px] font-semibold tracking-[0.22em] uppercase text-[#6B4A23] hover:border-[#9E2A2B]/45 hover:text-[#4D0A14] transition-colors cursor-pointer"
                         >
                           <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
                           Back to Welcome
@@ -2775,6 +2922,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
 
               {/* Thin Royal Maroon Closing Colophon Footer */}
               <footer
+                ref={closingFooterRef}
                 data-testid="ai-colophon-footer"
                 className="relative z-30 w-full bg-[radial-gradient(circle_at_center,#74111D_0%,#4D0A14_60%,#34060D_100%)] border-t border-[#DFBE7B]/40 px-3 sm:px-5 pt-1.5 sm:pt-2 pb-[max(0.45rem,env(safe-area-inset-bottom))] text-center text-[10px] sm:text-[11px] leading-[1.35] text-[#FAF5EC]/95"
               >
