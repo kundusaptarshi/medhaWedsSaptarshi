@@ -66,7 +66,7 @@ test('getAllWeddingEventDetails resolves all 6 events in 2027 with Bride Haldi a
     if (ev.directionsUrl) {
       assert.ok(
         ev.directionsUrl.startsWith('https://www.google.com/maps/search/?api=1&query='),
-        `Expected full desktop Google Maps search URL for ${ev.id}, got ${ev.directionsUrl}`
+        `Expected desktop Google Maps search query URL for ${ev.id}, got ${ev.directionsUrl}`
       );
       assert.ok(!ev.directionsUrl.includes('maps.app.goo.gl'));
     }
@@ -115,7 +115,7 @@ test('getAllWeddingEventDetails resolves all 6 events in 2027 with Bride Haldi a
   );
   assert.equal(
     brideAiburo.directionsUrl,
-    'https://www.google.com/maps/search/?api=1&query=Baranagar,+Kolkata'
+    'https://www.google.com/maps/search/?api=1&query=Utpal%E2%80%99s+House%2C+32%2F18%2F8%2F1%2C+Neogipara%2C+Ariadaha%2C+Baranagar%2C+West+Bengal+700036'
   );
   assert.equal(
     brideAiburo.mobileDirectionsUrl,
@@ -308,23 +308,50 @@ test('detectMobileDevice and getEventDirectionsState serve maps.app.goo.gl on ph
     }),
     true
   );
-  // Touch tablet viewport without mobile UA (e.g. emulator / tablet browser at 820px)
+  // Desktop MacBook — even inside a narrow 540px split window or preview iframe -> desktop!
   assert.equal(
     detectMobileDevice({
-      userAgent: 'Mozilla/5.0 (X11; Linux x86_64)',
-      viewportWidth: 820,
-      hasCoarsePointer: true,
-      maxTouchPoints: 5,
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+      platform: 'MacIntel',
+      viewportWidth: 540,
+      hasCoarsePointer: false,
+      hasFinePointer: true,
+      maxTouchPoints: 0,
     }),
-    true
+    false
   );
-  // Desktop MacBook
+  // Desktop Windows touchscreen laptop — even in a narrow 600px window or coarse pointer -> desktop!
+  assert.equal(
+    detectMobileDevice({
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      platform: 'Win32',
+      viewportWidth: 600,
+      hasCoarsePointer: true,
+      hasFinePointer: true,
+      maxTouchPoints: 10,
+    }),
+    false
+  );
+  // Desktop Linux browser in narrow 520px viewport -> desktop!
+  assert.equal(
+    detectMobileDevice({
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36',
+      platform: 'Linux x86_64',
+      viewportWidth: 520,
+      hasCoarsePointer: false,
+      hasFinePointer: true,
+      maxTouchPoints: 0,
+    }),
+    false
+  );
+  // Desktop MacBook full width
   assert.equal(
     detectMobileDevice({
       userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
       platform: 'MacIntel',
       viewportWidth: 1440,
       hasCoarsePointer: false,
+      hasFinePointer: true,
       maxTouchPoints: 0,
     }),
     false
@@ -336,6 +363,7 @@ test('detectMobileDevice and getEventDirectionsState serve maps.app.goo.gl on ph
       platform: 'Win32',
       viewportWidth: 1366,
       hasCoarsePointer: false,
+      hasFinePointer: true,
       maxTouchPoints: 10,
     }),
     false
@@ -357,10 +385,10 @@ test('detectMobileDevice and getEventDirectionsState serve maps.app.goo.gl on ph
     tooltip: 'Location TBD',
   });
 
-  // Desktop mode -> exact standard Google Maps search URLs
+  // Desktop mode -> restored Google Maps search query URLs for all venues
   assert.equal(
     getEventDirectionsState(aiburobhat, false).href,
-    'https://www.google.com/maps/search/?api=1&query=Baranagar,+Kolkata'
+    'https://www.google.com/maps/search/?api=1&query=Utpal%E2%80%99s+House%2C+32%2F18%2F8%2F1%2C+Neogipara%2C+Ariadaha%2C+Baranagar%2C+West+Bengal+700036'
   );
   assert.equal(
     getEventDirectionsState(haldi, false).href,

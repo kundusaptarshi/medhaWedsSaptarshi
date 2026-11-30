@@ -1,189 +1,307 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Edit3, RotateCcw, Search } from 'lucide-react';
+import {
+  Check,
+  Download,
+  Edit3,
+  Minus,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { formatFirestoreUserMessage } from '../firebase';
 import type {
-  EventRsvpDraft,
   EventRsvpEntry,
+  GenericMehendiRsvpEntry,
   GuestSide,
   InvitationRecord,
+  MehendiRsvpDraft,
+  MehendiRsvpRow,
+  MehendiRsvpStatusFilter,
+  RsvpAlcoholChoice,
   RsvpAlcoholPreference,
   RsvpAttendance,
   RsvpFoodPreference,
-  WeddingEvent,
 } from '../types';
+import { downloadMehendiRsvpCsv } from '../utils/csvExport';
 import {
-  buildInitialEventRsvpDrafts,
-  eventSupportsAlcohol,
-  filterAndSortInvitations,
-  formatEventAlcoholLabel,
+  BLUEPRINT_LIMITS,
+  buildInitialMehendiRsvpDraft,
+  buildMehendiRsvpRows,
+  clampRsvpHeadcount,
+  createEmptyMehendiRsvpDraft,
+  filterMehendiRsvpRows,
   formatEventAttendanceLabel,
-  formatEventFoodLabel,
-  formatEventHeadcountLabel,
+  formatGenericNicknameDisplay,
+  formatGuestAlcoholChoiceLabel,
+  formatGuestAlcoholLabel,
+  formatGuestFoodLabel,
   formatSideLabel,
   formatTimestamp,
-  resolveInvitedEvents,
-  RSVP_HEADCOUNT_MAX,
-  RSVP_HEADCOUNT_MIN,
-  validateAndNormalizePerEventRsvp,
+  getGenericInvitationRsvps,
+  resizeGuestRsvpDrafts,
+  RSVP_ALCOHOL_CHOICES,
+  summarizeMehendiRsvpRows,
+  validateMehendiRsvpDraft,
 } from '../utils/invitationLogic';
 
 interface CheckRsvpModalProps {
   isOpen: boolean;
   invitations: InvitationRecord[];
-  events: WeddingEvent[];
   onClose: () => void;
-  onUpdateRsvp: (
+  onUpdatePersonalRsvp: (
     slug: string,
-    byEvent: Record<string, EventRsvpEntry>
+    entry: EventRsvpEntry | null
+  ) => Promise<void>;
+  onUpdateGenericRsvps: (
+    slug: string,
+    nextEntries: GenericMehendiRsvpEntry[],
+    toastMessage?: string,
+    hasLegacyGenericRsvps?: boolean
   ) => Promise<void>;
 }
-
-const EMPTY_DRAFT: EventRsvpDraft = {
-  attending: '',
-  headcount: '1',
-  foodPreference: '',
-  alcoholPreference: '',
-};
 
 export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
   isOpen,
   invitations,
-  events,
   onClose,
-  onUpdateRsvp,
+  onUpdatePersonalRsvp,
+  onUpdateGenericRsvps,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [sideFilter, setSideFilter] = useState<'all' | GuestSide>('all');
-  const [eventFilterId, setEventFilterId] = useState('all');
+  const [statusFilter, setStatusFilter] =
+    useState<MehendiRsvpStatusFilter>('all');
 
-  // Inline host per-event RSVP editing state
-  const [editingSlug, setEditingSlug] = useState<string | null>(null);
-  const [draftByEvent, setDraftByEvent] = useState<Record<string, EventRsvpDraft>>({});
-  const [savingSlug, setSavingSlug] = useState<string | null>(null);
+  // Inline host editing state (works for both personalized and generic rows)
+  const [editingRowKey, setEditingRowKey] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<MehendiRsvpDraft>(
+    createEmptyMehendiRsvpDraft()
+  );
+  const [savingRowKey, setSavingRowKey] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
-    setEditingSlug(null);
-    setDraftByEvent({});
+    setEditingRowKey(null);
+    setEditDraft(createEmptyMehendiRsvpDraft());
     setSaveError(null);
   }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !savingSlug) {
+      if (e.key === 'Escape' && !savingRowKey) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, savingSlug, onClose]);
+  }, [isOpen, savingRowKey, onClose]);
 
-  const filteredInvitations = useMemo(
-    () =>
-      filterAndSortInvitations(invitations, searchQuery, eventFilterId, sideFilter),
-    [invitations, searchQuery, eventFilterId, sideFilter]
+  const allRows = useMemo(
+    () => buildMehendiRsvpRows(invitations),
+    [invitations]
   );
 
-  const selectedEventTitle = useMemo(
-    () => events.find((ev) => ev.id === eventFilterId)?.title ?? null,
-    [events, eventFilterId]
+  const filteredRows = useMemo(
+    () =>
+      filterMehendiRsvpRows(allRows, searchQuery, sideFilter, statusFilter),
+    [allRows, searchQuery, sideFilter, statusFilter]
+  );
+
+  const summary = useMemo(
+    () => summarizeMehendiRsvpRows(filteredRows),
+    [filteredRows]
   );
 
   if (!isOpen) return null;
 
   const hasActiveFilters =
-    Boolean(searchQuery) || sideFilter !== 'all' || eventFilterId !== 'all';
+    Boolean(searchQuery.trim()) ||
+    sideFilter !== 'all' ||
+    statusFilter !== 'all';
 
-  const startInlineEdit = (inv: InvitationRecord) => {
-    setEditingSlug(inv.slug);
-    setDraftByEvent(buildInitialEventRsvpDrafts(inv.eventIds, inv.rsvp));
+  const startInlineEdit = (row: MehendiRsvpRow) => {
+    const canEditHeadcount = row.source === 'generic' || row.withFamily;
+    const defaultCount = canEditHeadcount ? 1 : row.fixedGuestCount;
+    const initial = buildInitialMehendiRsvpDraft(
+      row.entry,
+      row.guestName,
+      defaultCount
+    );
+    setEditingRowKey(row.rowKey);
+    setEditDraft(
+      canEditHeadcount
+        ? initial
+        : {
+            ...initial,
+            headcount: row.fixedGuestCount,
+            guests: resizeGuestRsvpDrafts(initial.guests, row.fixedGuestCount),
+          }
+    );
     setSaveError(null);
   };
 
-  const updateDraft = (
-    eventId: string,
-    updater: (cur: EventRsvpDraft) => EventRsvpDraft
-  ) => {
-    setDraftByEvent((prev) => ({
-      ...prev,
-      [eventId]: updater(prev[eventId] ?? { ...EMPTY_DRAFT }),
-    }));
-    setSaveError(null);
-  };
+  const handleToggleAttendance = (row: MehendiRsvpRow, option: RsvpAttendance) => {
+    const isGenericRow = row.source === 'generic';
+    const canEditHeadcount = isGenericRow || row.withFamily;
+    const defaultCount = canEditHeadcount ? 1 : row.fixedGuestCount;
 
-  const handleToggleAttendance = (eventId: string, option: RsvpAttendance) => {
-    updateDraft(eventId, (cur) => {
-      if (cur.attending === option) {
-        return { ...EMPTY_DRAFT };
+    setSaveError(null);
+    setEditDraft((cur) => {
+      if (!isGenericRow && cur.attending === option) {
+        return createEmptyMehendiRsvpDraft(cur.guestName, defaultCount);
       }
       if (option === 'not_coming') {
         return {
+          ...cur,
           attending: 'not_coming',
-          headcount: '1',
-          foodPreference: '',
-          alcoholPreference: '',
         };
       }
+      const nextCount = canEditHeadcount
+        ? clampRsvpHeadcount(cur.headcount, 1)
+        : row.fixedGuestCount;
       return {
         ...cur,
         attending: 'coming',
-        headcount: cur.headcount.trim() || '1',
+        headcount: nextCount,
+        guests: resizeGuestRsvpDrafts(cur.guests, nextCount),
       };
     });
   };
 
-  const handleToggleFood = (eventId: string, option: RsvpFoodPreference) => {
-    updateDraft(eventId, (cur) => ({
-      ...cur,
-      foodPreference: cur.foodPreference === option ? '' : option,
-    }));
-  };
-
-  const handleToggleAlcohol = (eventId: string, option: RsvpAlcoholPreference) => {
-    updateDraft(eventId, (cur) => ({
-      ...cur,
-      alcoholPreference: cur.alcoholPreference === option ? '' : option,
-    }));
-  };
-
-  const handleClearSingleEvent = (eventId: string) => {
-    updateDraft(eventId, () => ({ ...EMPTY_DRAFT }));
-  };
-
-  const handleClearAllEvents = (invitedEvents: WeddingEvent[]) => {
-    const cleared: Record<string, EventRsvpDraft> = {};
-    for (const ev of invitedEvents) {
-      cleared[ev.id] = { ...EMPTY_DRAFT };
-    }
-    setDraftByEvent(cleared);
+  const handleAdjustEditHeadcount = (delta: number) => {
     setSaveError(null);
+    setEditDraft((cur) => {
+      const nextCount = clampRsvpHeadcount(cur.headcount + delta, 1);
+      return {
+        ...cur,
+        headcount: nextCount,
+        guests: resizeGuestRsvpDrafts(cur.guests, nextCount),
+      };
+    });
   };
 
-  const handleSaveInlineRsvp = async (inv: InvitationRecord) => {
-    const validation = validateAndNormalizePerEventRsvp(
-      inv.eventIds,
-      draftByEvent,
-      inv.withFamily
-    );
+  const handleEditGuestFood = (idx: number, opt: RsvpFoodPreference) => {
+    setSaveError(null);
+    setEditDraft((cur) => {
+      const next = resizeGuestRsvpDrafts(cur.guests, cur.headcount).map((g, i) =>
+        i === idx ? { ...g, foodPreference: opt } : g
+      );
+      return { ...cur, guests: next };
+    });
+  };
+
+  const handleEditGuestAlcohol = (idx: number, opt: RsvpAlcoholPreference) => {
+    setSaveError(null);
+    setEditDraft((cur) => {
+      const next = resizeGuestRsvpDrafts(cur.guests, cur.headcount).map((g, i) =>
+        i === idx
+          ? {
+              ...g,
+              alcoholPreference: opt,
+              alcoholChoice: opt === 'alcohol' ? g.alcoholChoice : '',
+            }
+          : g
+      );
+      return { ...cur, guests: next };
+    });
+  };
+
+  const handleEditGuestAlcoholChoice = (
+    idx: number,
+    choice: RsvpAlcoholChoice | ''
+  ) => {
+    setSaveError(null);
+    setEditDraft((cur) => {
+      const next = resizeGuestRsvpDrafts(cur.guests, cur.headcount).map((g, i) =>
+        i === idx ? { ...g, alcoholChoice: choice } : g
+      );
+      return { ...cur, guests: next };
+    });
+  };
+
+  const handleSaveRow = async (row: MehendiRsvpRow) => {
+    const isGenericRow = row.source === 'generic';
+    const canEditHeadcount = isGenericRow || row.withFamily;
+    const validation = validateMehendiRsvpDraft(editDraft, {
+      requireGuestName: isGenericRow,
+      allowEmptyAttendance: !isGenericRow,
+      fixedHeadcount: canEditHeadcount ? undefined : row.fixedGuestCount,
+    });
     if (!validation.valid) {
       setSaveError(validation.errors[0]);
       return;
     }
 
-    setSavingSlug(inv.slug);
+    setSavingRowKey(row.rowKey);
     setSaveError(null);
     try {
-      await onUpdateRsvp(inv.slug, validation.byEvent);
-      setEditingSlug(null);
-      setDraftByEvent({});
+      if (!isGenericRow) {
+        await onUpdatePersonalRsvp(row.slug, validation.entry);
+      } else {
+        const parentDoc = invitations.find((inv) => inv.slug === row.slug);
+        if (!parentDoc || !row.genericEntryId || !validation.entry) {
+          throw new Error('Could not find the generic invitation record.');
+        }
+        const currentAll = getGenericInvitationRsvps(parentDoc);
+        const remaining = currentAll.filter(
+          (item) => item.id !== row.genericEntryId
+        );
+        const updatedEntry: GenericMehendiRsvpEntry = {
+          id: row.genericEntryId,
+          guestName: validation.guestName,
+          attending: validation.entry.attending,
+          headcount: validation.entry.headcount,
+          guests: validation.entry.guests,
+          respondedAtMs: Math.floor(Date.now()),
+        };
+        const hasLegacy = (parentDoc.genericRsvps?.length ?? 0) > 0;
+        await onUpdateGenericRsvps(
+          row.slug,
+          [...remaining, updatedEntry],
+          `Updated Mehendi/Cocktail RSVP for ${validation.guestName}`,
+          hasLegacy
+        );
+      }
+      setEditingRowKey(null);
+      setEditDraft(createEmptyMehendiRsvpDraft());
     } catch (err) {
       setSaveError(
         formatFirestoreUserMessage(err, 'Unable to save RSVP right now.')
       );
     } finally {
-      setSavingSlug(null);
+      setSavingRowKey(null);
+    }
+  };
+
+  const handleRemoveGenericRow = async (row: MehendiRsvpRow) => {
+    if (row.source !== 'generic' || !row.genericEntryId) return;
+    const parentDoc = invitations.find((inv) => inv.slug === row.slug);
+    if (!parentDoc) return;
+
+    setSavingRowKey(row.rowKey);
+    setSaveError(null);
+    try {
+      const remaining = getGenericInvitationRsvps(parentDoc).filter(
+        (item) => item.id !== row.genericEntryId
+      );
+      const hasLegacy = (parentDoc.genericRsvps?.length ?? 0) > 0;
+      await onUpdateGenericRsvps(
+        row.slug,
+        remaining,
+        `Removed RSVP entry for ${row.guestName}`,
+        hasLegacy
+      );
+      setEditingRowKey(null);
+      setEditDraft(createEmptyMehendiRsvpDraft());
+    } catch (err) {
+      setSaveError(
+        formatFirestoreUserMessage(err, 'Unable to remove RSVP entry.')
+      );
+    } finally {
+      setSavingRowKey(null);
     }
   };
 
@@ -192,9 +310,10 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="check-rsvp-title"
+      data-testid="check-rsvp-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#231618]/65 p-4"
       onClick={() => {
-        if (!savingSlug) onClose();
+        if (!savingRowKey) onClose();
       }}
     >
       <div
@@ -202,27 +321,136 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="bg-[#4D0A14] text-[#FAF5EC] px-6 py-5 border-b border-[#DFBE7B]/25">
+        <div className="bg-[#4D0A14] text-[#FAF5EC] px-6 py-5 border-b border-[#DFBE7B]/25 flex flex-wrap items-end justify-between gap-4 shrink-0">
           <div>
             <p className="text-[11px] font-medium tracking-[0.2em] uppercase text-[#DFBE7B]">
-              Per-Event Guest Responses
+              Mehendi / Cocktail Only
             </p>
             <h2
               id="check-rsvp-title"
               className="mt-1 font-editorial text-3xl leading-tight font-medium text-[#FAF5EC]"
             >
-              RSVP Overview
+              Check RSVP
             </h2>
             <p className="mt-1 text-xs text-[#EAD29F]/85 tabular-nums">
-              Showing {filteredInvitations.length} of {invitations.length} invitations
-              {selectedEventTitle ? ` · Filtered to ${selectedEventTitle}` : ''}
+              Showing {filteredRows.length} of {allRows.length}{' '}
+              {allRows.length === 1 ? 'invitation response' : 'invitation responses'}
             </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => downloadMehendiRsvpCsv(filteredRows)}
+            disabled={filteredRows.length === 0}
+            data-testid="export-mehendi-rsvp-csv"
+            className="inline-flex items-center gap-2 rounded-xl border border-[#DFBE7B]/50 bg-[#3A070E]/70 px-3.5 py-2 text-xs font-medium text-[#FAF5EC] hover:bg-[#63111D] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5 text-[#DFBE7B]" aria-hidden="true" />
+            Export CSV
+          </button>
+        </div>
+
+        {/* Aggregated Summary Header Block */}
+        <div
+          data-testid="mehendi-rsvp-summary"
+          className="px-6 py-3.5 border-b border-[#E6D194]/80 bg-[#FDF3D0]/85 text-xs text-[#4C373A] tabular-nums space-y-2 shrink-0"
+        >
+          {/* Row 1: Attendance + Food + Beverage Totals */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="rounded-lg border border-[#E6D194]/80 bg-[#FFFDF0] px-3 py-2">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8E7679]">
+                Attendance
+              </p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span data-testid="summary-coming-count">
+                  <strong className="font-semibold text-[#1E5E3E]">
+                    {summary.coming}
+                  </strong>{' '}
+                  Coming
+                </span>
+                <span aria-hidden="true" className="text-[#C89D54]">·</span>
+                <span data-testid="summary-not-coming-count">
+                  <strong className="font-semibold text-[#9E2A2B]">
+                    {summary.notComing}
+                  </strong>{' '}
+                  Not Coming
+                </span>
+                <span aria-hidden="true" className="text-[#C89D54]">·</span>
+                <span data-testid="summary-pending-count">
+                  <strong className="font-semibold text-[#4D0A14]">
+                    {summary.pending}
+                  </strong>{' '}
+                  Pending
+                </span>
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-[#E6D194]/80 bg-[#FFFDF0] px-3 py-2">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8E7679]">
+                Food
+              </p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span data-testid="summary-veg-count">
+                  Veg <strong className="font-semibold text-[#231618]">{summary.veg}</strong>
+                </span>
+                <span aria-hidden="true" className="text-[#C89D54]">·</span>
+                <span data-testid="summary-nonveg-count">
+                  Non-Veg{' '}
+                  <strong className="font-semibold text-[#231618]">
+                    {summary.nonVeg}
+                  </strong>
+                </span>
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-[#E6D194]/80 bg-[#FFFDF0] px-3 py-2">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8E7679]">
+                Beverage
+              </p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span data-testid="summary-alcohol-count">
+                  Alcohol{' '}
+                  <strong className="font-semibold text-[#231618]">
+                    {summary.alcohol}
+                  </strong>
+                </span>
+                <span aria-hidden="true" className="text-[#C89D54]">·</span>
+                <span data-testid="summary-noalcohol-count">
+                  Non-Alcohol{' '}
+                  <strong className="font-semibold text-[#231618]">
+                    {summary.noAlcohol}
+                  </strong>
+                </span>
+              </p>
+            </div>
+          </div>
+
+          {/* Row 2: Complete Breakdown Across All 6 Alcohol Types */}
+          <div
+            data-testid="summary-alcohol-breakdown"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#6B5457]"
+          >
+            <span className="font-semibold uppercase tracking-[0.12em] text-[#8E7679] text-[10px]">
+              Alcohol Breakdown:
+            </span>
+            {RSVP_ALCOHOL_CHOICES.map((opt) => (
+              <span
+                key={opt.value}
+                data-testid={`summary-alcohol-${opt.value}`}
+                className="whitespace-nowrap"
+              >
+                {opt.label}{' '}
+                <strong className="font-semibold text-[#4D0A14]">
+                  {summary.alcoholChoices[opt.value]}
+                </strong>
+              </span>
+            ))}
           </div>
         </div>
 
-        {/* Search + Side Filter + Event Filter */}
-        <div className="px-6 py-4 border-b border-[#E6D194] bg-[#FFF9E2] grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-          <div className="relative sm:col-span-5">
+        {/* Search + Side Filter + Attendance Filter */}
+        <div className="px-6 py-3.5 border-b border-[#E6D194] bg-[#FFF9E2] grid grid-cols-1 sm:grid-cols-12 gap-2.5 shrink-0">
+          <div className="relative sm:col-span-6">
             <Search
               className="w-4 h-4 text-[#8E7679] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
@@ -231,8 +459,8 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search guest name…"
-              aria-label="Search RSVPs by guest name"
+              placeholder="Search guest name or nickname…"
+              aria-label="Search Mehendi and Cocktail RSVPs by guest name or nickname"
               className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] pl-9 pr-3 py-2 text-sm text-[#231618] placeholder:text-[#9A8588] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15"
             />
           </div>
@@ -252,47 +480,47 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
             </select>
           </div>
 
-          <div className="sm:col-span-4">
+          <div className="sm:col-span-3">
             <select
-              value={eventFilterId}
-              onChange={(e) => setEventFilterId(e.target.value)}
-              aria-label="Filter RSVPs by wedding event"
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(e.target.value as MehendiRsvpStatusFilter)
+              }
+              aria-label="Filter RSVPs by attendance status"
               className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3 py-2 text-sm text-[#231618] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 cursor-pointer"
             >
-              <option value="all">All events</option>
-              {events.map((ev) => (
-                <option key={ev.id} value={ev.id}>
-                  {ev.title}
-                </option>
-              ))}
+              <option value="all">All responses</option>
+              <option value="coming">Coming</option>
+              <option value="not_coming">Not Coming</option>
+              <option value="pending">Pending</option>
             </select>
           </div>
         </div>
 
-        {/* Invitation + Per-Event RSVP List */}
+        {/* Per-Guest Expanded Mehendi / Cocktail RSVP Table */}
         <div
           data-testid="rsvp-overview-list"
-          className="flex-1 overflow-y-auto px-6 py-4 space-y-3 studio-scroll"
+          className="flex-1 overflow-y-auto px-6 py-4 studio-scroll"
         >
-          {filteredInvitations.length === 0 ? (
+          {filteredRows.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[#DECDB6] py-12 px-6 text-center">
               <p className="font-editorial text-2xl text-[#4D0A14]">
-                {invitations.length === 0
-                  ? 'No invitations generated yet'
-                  : 'No matching invitations'}
+                {allRows.length === 0
+                  ? 'No Mehendi / Cocktail RSVPs yet'
+                  : 'No matching RSVPs'}
               </p>
               <p className="mt-1.5 text-xs text-[#7A6265] max-w-sm mx-auto">
-                {invitations.length === 0
-                  ? 'Generate invitations first to track guest RSVPs here.'
-                  : 'Try clearing your search term or changing the side and event filters.'}
+                {allRows.length === 0
+                  ? 'Only invitations with the Mehendi/Cocktail event selected (including submissions from generic invites) appear here.'
+                  : 'Try clearing your search term or changing the side and attendance filters.'}
               </p>
-              {invitations.length > 0 && hasActiveFilters && (
+              {allRows.length > 0 && hasActiveFilters && (
                 <button
                   type="button"
                   onClick={() => {
                     setSearchQuery('');
                     setSideFilter('all');
-                    setEventFilterId('all');
+                    setStatusFilter('all');
                   }}
                   className="mt-4 px-3.5 py-1.5 rounded-lg border border-[#DECDB6] text-xs font-medium text-[#7F1924] hover:bg-[#FAF1E4] transition-colors cursor-pointer"
                 >
@@ -301,373 +529,465 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
               )}
             </div>
           ) : (
-            filteredInvitations.map((inv) => {
-              const invitedEvents = resolveInvitedEvents(inv.eventIds, events);
-              const displayedEvents =
-                eventFilterId === 'all'
-                  ? invitedEvents
-                  : invitedEvents.filter((ev) => ev.id === eventFilterId);
-              const isEditing = editingSlug === inv.slug;
+            <div className="rounded-xl border border-[#E6D194] bg-[#FFFDF0] overflow-hidden">
+              {/* Desktop Column Header */}
+              <div className="hidden md:grid md:grid-cols-12 gap-3 px-4 py-2.5 bg-[#FDF3D0] border-b border-[#E6D194] text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#7A6265]">
+                <div className="col-span-4">Invitation / Respondent</div>
+                <div className="col-span-2">Attendance</div>
+                <div className="col-span-5">Per-Guest Preferences</div>
+                <div className="col-span-1 text-right">Edit</div>
+              </div>
 
-              return (
-                <div
-                  key={inv.slug}
-                  data-testid="rsvp-row"
-                  className="rounded-xl border border-[#E6D194] bg-[#FFFDF0] overflow-hidden"
-                >
-                  {/* Guest Header */}
-                  <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 bg-[#FFF9E2] border-b border-[#E6D194]/60">
-                    <div className="min-w-0">
-                      <p className="font-editorial text-2xl font-medium text-[#231618] leading-snug">
-                        {inv.displayGuestName}
-                      </p>
-                      <p className="mt-0.5 text-xs text-[#7A6265]">
-                        <span className="font-semibold text-[#4D0A14]">
-                          {formatSideLabel(inv.side)}
-                        </span>
-                        {' · '}
-                        <span className="tabular-nums">
-                          {invitedEvents.length}{' '}
-                          {invitedEvents.length === 1 ? 'event' : 'events'}
-                        </span>
-                        {inv.rsvp?.respondedAtMs ? (
-                          <span className="tabular-nums">
-                            {' · '}Updated {formatTimestamp(inv.rsvp.respondedAtMs)}
-                          </span>
-                        ) : null}
-                      </p>
-                    </div>
+              <div className="divide-y divide-[#EDE0C4]">
+                {filteredRows.map((row) => {
+                  const isEditing = editingRowKey === row.rowKey;
+                  const isGenericRow = row.source === 'generic';
+                  const canEditHeadcount = isGenericRow || row.withFamily;
+                  const statusLabel = formatEventAttendanceLabel(row.entry);
+                  const guestsList =
+                    row.entry?.attending === 'coming' ? row.entry.guests : [];
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        isEditing ? setEditingSlug(null) : startInlineEdit(inv)
-                      }
-                      aria-label={`Update RSVP for ${inv.displayGuestName}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6D194] bg-[#FFF9E2] px-3 py-1.5 text-xs font-medium text-[#4C373A] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] hover:text-[#4D0A14] transition-colors cursor-pointer whitespace-nowrap"
+                  const statusColorClass = !row.entry
+                    ? 'text-[#6B5457]'
+                    : row.entry.attending === 'coming'
+                      ? 'text-[#1E5E3E] font-semibold'
+                      : 'text-[#9E2A2B] font-semibold';
+
+                  return (
+                    <div
+                      key={row.rowKey}
+                      data-testid="rsvp-row"
+                      data-rsvp-source={row.source}
                     >
-                      <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                      {isEditing ? 'Close' : 'Update RSVP'}
-                    </button>
-                  </div>
-
-                  {/* Per-Event RSVP Table (Applicable Events Only) */}
-                  {!isEditing && (
-                    <div className="divide-y divide-[#F4EBDD]">
-                      {displayedEvents.map((ev) => {
-                        const entry = inv.rsvp?.byEvent?.[ev.id];
-                        const supportsAlcohol = eventSupportsAlcohol(ev.id);
-                        const statusLabel = formatEventAttendanceLabel(entry);
-                        const headcountLabel = formatEventHeadcountLabel(
-                          entry,
-                          inv.withFamily
-                        );
-                        const foodLabel = formatEventFoodLabel(entry);
-                        const alcoholLabel = supportsAlcohol
-                          ? formatEventAlcoholLabel(entry, ev.id)
-                          : '';
-
-                        const statusColorClass = !entry
-                          ? 'text-[#6B5457]'
-                          : entry.attending === 'coming'
-                            ? 'text-[#1E5E3E] font-semibold'
-                            : 'text-[#9E2A2B] font-semibold';
-
-                        return (
-                          <div
-                            key={ev.id}
-                            data-testid={`rsvp-event-row-${ev.id}`}
-                            className="px-4 py-2.5 grid grid-cols-2 sm:grid-cols-12 items-center gap-2 text-xs"
+                      <div className="px-4 py-3.5 grid grid-cols-1 md:grid-cols-12 items-start gap-x-3 gap-y-2.5 text-xs">
+                        {/* Guest Name & Metadata */}
+                        <div className="md:col-span-4 min-w-0">
+                          <p
+                            data-testid="rsvp-row-guest-name"
+                            className="font-editorial text-xl font-medium text-[#231618] leading-snug truncate"
                           >
-                            <div className="col-span-2 sm:col-span-4 font-semibold text-[#4D0A14]">
-                              {ev.title}
+                            {row.guestName}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[#7A6265] leading-snug">
+                            <span className="font-semibold text-[#4D0A14]">
+                              {formatSideLabel(row.side)}
+                            </span>
+                            {isGenericRow && (
+                              <>
+                                {' · '}
+                                <span
+                                  data-testid="rsvp-row-generic-nickname"
+                                  className="font-medium text-[#7F1924]"
+                                >
+                                  {formatGenericNicknameDisplay(
+                                    row.genericNickname ?? row.slug
+                                  )}
+                                </span>
+                              </>
+                            )}
+                            {row.respondedAtMs > 0 ? (
+                              <span className="tabular-nums">
+                                {' · '}
+                                {formatTimestamp(row.respondedAtMs)}
+                              </span>
+                            ) : null}
+                          </p>
+                        </div>
+
+                        {/* Attendance + Headcount */}
+                        <div className="md:col-span-2">
+                          <span className="text-[10px] uppercase tracking-wider text-[#8E7679] block md:hidden">
+                            Attendance
+                          </span>
+                          <span
+                            data-testid="rsvp-row-attendance"
+                            className={statusColorClass}
+                          >
+                            {statusLabel}
+                          </span>
+                          {row.entry?.attending === 'coming' && (
+                            <p className="mt-0.5 text-[11px] text-[#6B5457] tabular-nums">
+                              {guestsList.length}{' '}
+                              {guestsList.length === 1 ? 'guest' : 'guests'}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Per-Guest Preference Rows */}
+                        <div className="md:col-span-5">
+                          {guestsList.length > 0 ? (
+                            <div className="space-y-1.5">
+                              {guestsList.map((guest, gIdx) => {
+                                const foodText = formatGuestFoodLabel(guest);
+                                const alcoholText =
+                                  formatGuestAlcoholLabel(guest);
+                                const choiceText =
+                                  formatGuestAlcoholChoiceLabel(guest);
+                                return (
+                                  <div
+                                    key={gIdx}
+                                    data-testid="rsvp-guest-preference-entry"
+                                    className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-[#EDE0C4] bg-[#FFF9E2]/65 px-2.5 py-1.5 text-[11.5px]"
+                                  >
+                                    <span className="font-semibold text-[#4D0A14] min-w-[54px]">
+                                      Guest {gIdx + 1}:
+                                    </span>
+                                    <span className="text-[#231618] font-medium">
+                                      {foodText}
+                                    </span>
+                                    <span aria-hidden="true" className="text-[#C89D54]">
+                                      ·
+                                    </span>
+                                    <span className="text-[#231618]">
+                                      {alcoholText}
+                                    </span>
+                                    {guest.alcoholPreference === 'alcohol' && (
+                                      <>
+                                        <span aria-hidden="true" className="text-[#C89D54]">
+                                          ·
+                                        </span>
+                                        <span className="font-medium text-[#7F1924]">
+                                          {choiceText}
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+                                );
+                              })}
                             </div>
-                            <div className="sm:col-span-2">
-                              <span className="text-[10px] uppercase tracking-wider text-[#8E7679] block sm:hidden">
-                                RSVP
-                              </span>
-                              <span className={statusColorClass}>{statusLabel}</span>
-                            </div>
-                            <div className="sm:col-span-2 tabular-nums">
-                              <span className="text-[10px] uppercase tracking-wider text-[#8E7679] block sm:hidden">
-                                Headcount
-                              </span>
-                              <span className="text-[#7A6265] hidden sm:inline">
-                                Guests:{' '}
-                              </span>
-                              <span className="font-medium text-[#231618]">
-                                {headcountLabel}
-                              </span>
-                            </div>
-                            <div className="sm:col-span-2">
-                              <span className="text-[10px] uppercase tracking-wider text-[#8E7679] block sm:hidden">
-                                Food
-                              </span>
-                              <span className="font-medium text-[#231618]">
-                                {foodLabel}
-                              </span>
-                            </div>
-                            <div
-                              className={`sm:col-span-2 sm:text-right ${
-                                supportsAlcohol ? '' : 'hidden sm:block'
-                              }`}
+                          ) : (
+                            <span className="text-[#8E7679]">—</span>
+                          )}
+                        </div>
+
+                        {/* Edit Toggle */}
+                        <div className="md:col-span-1 flex md:justify-end">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isEditing
+                                ? setEditingRowKey(null)
+                                : startInlineEdit(row)
+                            }
+                            aria-label={`Edit Mehendi RSVP for ${row.guestName}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#E6D194] bg-[#FFF9E2] px-2.5 py-1.5 text-[11px] font-medium text-[#4C373A] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] hover:text-[#4D0A14] transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <Edit3 className="w-3 h-3" aria-hidden="true" />
+                            {isEditing ? 'Close' : 'Edit'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Inline Multi-Guest Mehendi/Cocktail Editor */}
+                      {isEditing && (
+                        <div
+                          data-testid="rsvp-inline-editor"
+                          className="px-4 py-4 bg-[#FFF9E2] border-t border-[#E6D194]/70 space-y-3.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[11px] text-[#7A6265]">
+                              Editing Mehendi / Cocktail RSVP for{' '}
+                              <strong className="text-[#4D0A14]">
+                                {row.guestName}
+                              </strong>
+                            </p>
+                            {!isGenericRow && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditDraft(
+                                    createEmptyMehendiRsvpDraft(
+                                      editDraft.guestName,
+                                      canEditHeadcount ? 1 : row.fixedGuestCount
+                                    )
+                                  );
+                                  setSaveError(null);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-md border border-[#E6D194] bg-[#FFFDF0] px-2.5 py-1 text-[11px] font-medium text-[#7F1924] hover:bg-[#F9E8AE] transition-colors cursor-pointer"
+                              >
+                                <RotateCcw
+                                  className="w-3 h-3"
+                                  aria-hidden="true"
+                                />
+                                Clear
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                            {isGenericRow && (
+                              <div className="sm:col-span-4">
+                                <label
+                                  htmlFor={`edit-generic-name-${row.rowKey}`}
+                                  className="block text-[11px] font-semibold text-[#4C373A] mb-1"
+                                >
+                                  Guest Name
+                                </label>
+                                <input
+                                  id={`edit-generic-name-${row.rowKey}`}
+                                  type="text"
+                                  maxLength={BLUEPRINT_LIMITS.GUEST_NAME_MAX}
+                                  value={editDraft.guestName}
+                                  onChange={(e) => {
+                                    setSaveError(null);
+                                    setEditDraft((cur) => ({
+                                      ...cur,
+                                      guestName: e.target.value,
+                                    }));
+                                  }}
+                                  className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-2.5 py-1.5 text-xs text-[#231618] focus:outline-none focus:border-[#9E2A2B]"
+                                />
+                              </div>
+                            )}
+
+                            {/* Attendance */}
+                            <fieldset
+                              className={
+                                isGenericRow ? 'sm:col-span-4' : 'sm:col-span-6'
+                              }
                             >
-                              {supportsAlcohol && (
-                                <>
-                                  <span className="text-[10px] uppercase tracking-wider text-[#8E7679] block sm:hidden">
-                                    Drinks
+                              <legend className="text-[11px] font-semibold text-[#4C373A] mb-1">
+                                Attendance
+                              </legend>
+                              <div className="flex gap-1.5">
+                                {(['coming', 'not_coming'] as const).map(
+                                  (opt) => (
+                                    <button
+                                      key={opt}
+                                      type="button"
+                                      onClick={() =>
+                                        handleToggleAttendance(row, opt)
+                                      }
+                                      className={`flex-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer select-none ${
+                                        editDraft.attending === opt
+                                          ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
+                                          : 'border-[#E6D194] bg-[#FFFDF0] text-[#4C373A]'
+                                      }`}
+                                    >
+                                      {opt === 'coming'
+                                        ? 'Coming'
+                                        : 'Not Coming'}
+                                    </button>
+                                  )
+                                )}
+                              </div>
+                            </fieldset>
+
+                            {/* Headcount Controls (With Family or Generic) */}
+                            {editDraft.attending === 'coming' &&
+                              canEditHeadcount && (
+                                <div className="sm:col-span-4">
+                                  <span className="block text-[11px] font-semibold text-[#4C373A] mb-1">
+                                    Guests
                                   </span>
-                                  <span className="font-medium text-[#231618]">
-                                    {alcoholLabel}
-                                  </span>
-                                </>
+                                  <div className="inline-flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        editDraft.headcount <=
+                                        BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
+                                      }
+                                      onClick={() =>
+                                        handleAdjustEditHeadcount(-1)
+                                      }
+                                      aria-label="Decrease headcount"
+                                      className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[#E6D194] bg-[#FFFDF0] text-[#4D0A14] hover:bg-[#F9E8AE] disabled:opacity-40 cursor-pointer"
+                                    >
+                                      <Minus className="w-3.5 h-3.5" />
+                                    </button>
+                                    <span className="min-w-[1.5rem] text-center font-semibold text-sm text-[#4D0A14] tabular-nums">
+                                      {editDraft.headcount}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        editDraft.headcount >=
+                                        BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX
+                                      }
+                                      onClick={() =>
+                                        handleAdjustEditHeadcount(1)
+                                      }
+                                      aria-label="Increase headcount"
+                                      className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[#E6D194] bg-[#FFFDF0] text-[#4D0A14] hover:bg-[#F9E8AE] disabled:opacity-40 cursor-pointer"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                          </div>
+
+                          {/* Per-Guest Preference Rows inside Editor */}
+                          {editDraft.attending === 'coming' && (
+                            <div className="space-y-2">
+                              {resizeGuestRsvpDrafts(
+                                editDraft.guests,
+                                canEditHeadcount
+                                  ? editDraft.headcount
+                                  : row.fixedGuestCount
+                              ).map((guest, gIdx) => (
+                                <div
+                                  key={gIdx}
+                                  className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3 py-2.5"
+                                >
+                                  <div className="sm:col-span-2 text-xs font-semibold text-[#4D0A14]">
+                                    Guest {gIdx + 1}
+                                  </div>
+
+                                  {/* Food */}
+                                  <div className="sm:col-span-3 flex gap-1.5">
+                                    {(['veg', 'non_veg'] as const).map(
+                                      (opt) => (
+                                        <button
+                                          key={opt}
+                                          type="button"
+                                          onClick={() =>
+                                            handleEditGuestFood(gIdx, opt)
+                                          }
+                                          className={`flex-1 rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                                            guest.foodPreference === opt
+                                              ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
+                                              : 'border-[#E6D194] bg-[#FFF9E2]/60 text-[#4C373A]'
+                                          }`}
+                                        >
+                                          {opt === 'veg' ? 'Veg' : 'Non-Veg'}
+                                        </button>
+                                      )
+                                    )}
+                                  </div>
+
+                                  {/* Beverage */}
+                                  <div className="sm:col-span-4 flex gap-1.5">
+                                    {(['alcohol', 'no_alcohol'] as const).map(
+                                      (opt) => (
+                                        <button
+                                          key={opt}
+                                          type="button"
+                                          onClick={() =>
+                                            handleEditGuestAlcohol(gIdx, opt)
+                                          }
+                                          className={`flex-1 rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer whitespace-nowrap ${
+                                            guest.alcoholPreference === opt
+                                              ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
+                                              : 'border-[#E6D194] bg-[#FFF9E2]/60 text-[#4C373A]'
+                                          }`}
+                                        >
+                                          {opt === 'alcohol'
+                                            ? 'Alcohol'
+                                            : 'Non-Alcohol'}
+                                        </button>
+                                      )
+                                    )}
+                                  </div>
+
+                                  {/* Conditional Alcohol Type */}
+                                  <div className="sm:col-span-3">
+                                    {guest.alcoholPreference === 'alcohol' ? (
+                                      <select
+                                        aria-label={`Guest ${gIdx + 1} alcohol type`}
+                                        value={guest.alcoholChoice}
+                                        onChange={(e) =>
+                                          handleEditGuestAlcoholChoice(
+                                            gIdx,
+                                            e.target.value as
+                                              | RsvpAlcoholChoice
+                                              | ''
+                                          )
+                                        }
+                                        className="w-full rounded-md border border-[#E6D194] bg-[#FFF9E2]/80 px-2 py-1 text-[11px] text-[#231618] focus:outline-none focus:border-[#9E2A2B] cursor-pointer"
+                                      >
+                                        <option value="">Select drink…</option>
+                                        {RSVP_ALCOHOL_CHOICES.map((opt) => (
+                                          <option
+                                            key={opt.value}
+                                            value={opt.value}
+                                          >
+                                            {opt.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    ) : (
+                                      <span className="text-[11px] text-[#8E7679]">
+                                        —
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {saveError && (
+                            <p
+                              role="alert"
+                              className="text-xs font-medium text-[#9E2A2B]"
+                            >
+                              {saveError}
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <div>
+                              {isGenericRow && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveGenericRow(row)}
+                                  disabled={savingRowKey === row.rowKey}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#9E2A2B]/30 px-2.5 py-1.5 text-xs font-medium text-[#9E2A2B] hover:bg-[#9E2A2B]/10 disabled:opacity-50 cursor-pointer"
+                                >
+                                  <Trash2
+                                    className="w-3.5 h-3.5"
+                                    aria-hidden="true"
+                                  />
+                                  Remove entry
+                                </button>
                               )}
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
 
-                  {/* Inline Host Per-Event RSVP Editor (Applicable Events Only, Clearable Radios) */}
-                  {isEditing && (
-                    <div
-                      data-testid="rsvp-inline-editor"
-                      className="p-4 space-y-3 bg-[#FFF9E2]"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-[11px] text-[#7A6265]">
-                          Click any selected radio option again to clear it.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => handleClearAllEvents(invitedEvents)}
-                          className="inline-flex items-center gap-1 rounded-md border border-[#E6D194] bg-[#FFFDF0] px-2.5 py-1 text-[11px] font-medium text-[#7F1924] hover:bg-[#F9E8AE] transition-colors cursor-pointer"
-                        >
-                          <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                          Clear all
-                        </button>
-                      </div>
-
-                      <div className="space-y-2.5">
-                        {invitedEvents.map((ev) => {
-                          const draft = draftByEvent[ev.id] ?? EMPTY_DRAFT;
-                          const supportsAlcohol = eventSupportsAlcohol(ev.id);
-                          const hasAnyValue =
-                            draft.attending !== '' ||
-                            draft.foodPreference !== '' ||
-                            (supportsAlcohol && draft.alcoholPreference !== '');
-
-                          return (
-                            <div
-                              key={ev.id}
-                              data-testid={`rsvp-edit-event-${ev.id}`}
-                              className="rounded-lg border border-[#E6D194] bg-[#FFFDF0] p-3 space-y-2.5"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <p className="text-sm font-semibold text-[#4D0A14]">
-                                  {ev.title}
-                                </p>
-                                {hasAnyValue && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleClearSingleEvent(ev.id)}
-                                    aria-label={`Clear ${ev.title} RSVP`}
-                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#7F1924] hover:underline cursor-pointer"
-                                  >
-                                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                                    Clear
-                                  </button>
-                                )}
-                              </div>
-
-                              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
-                                {/* Attendance */}
-                                <fieldset className="md:col-span-4">
-                                  <legend className="text-[11px] font-semibold text-[#4C373A] mb-1">
-                                    Attendance
-                                  </legend>
-                                  <div className="flex gap-1.5">
-                                    {(['coming', 'not_coming'] as const).map((opt) => (
-                                      <label
-                                        key={opt}
-                                        className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-medium cursor-pointer select-none ${
-                                          draft.attending === opt
-                                            ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
-                                            : 'border-[#E6D194] bg-[#FFF9E2] text-[#4C373A]'
-                                        }`}
-                                      >
-                                        <input
-                                          type="radio"
-                                          name={`rsvp-attending-${inv.slug}-${ev.id}`}
-                                          value={opt}
-                                          checked={draft.attending === opt}
-                                          onChange={() => {}}
-                                          onClick={() =>
-                                            handleToggleAttendance(ev.id, opt)
-                                          }
-                                          className="accent-[#9E2A2B]"
-                                        />
-                                        <span>
-                                          {opt === 'coming' ? 'Coming' : 'Not Coming'}
-                                        </span>
-                                      </label>
-                                    ))}
-                                  </div>
-                                </fieldset>
-
-                                {/* Conditional Headcount (& family only) + Food + Mehendi-only Drinks */}
-                                {draft.attending === 'coming' && (
-                                  <>
-                                    {inv.withFamily && (
-                                      <div className="md:col-span-2">
-                                        <label
-                                          htmlFor={`edit-headcount-${inv.slug}-${ev.id}`}
-                                          className="block text-[11px] font-semibold text-[#4C373A] mb-1"
-                                        >
-                                          Headcount
-                                        </label>
-                                        <input
-                                          id={`edit-headcount-${inv.slug}-${ev.id}`}
-                                          type="number"
-                                          inputMode="numeric"
-                                          min={RSVP_HEADCOUNT_MIN}
-                                          max={RSVP_HEADCOUNT_MAX}
-                                          step={1}
-                                          value={draft.headcount}
-                                          onChange={(e) =>
-                                            updateDraft(ev.id, (cur) => ({
-                                              ...cur,
-                                              headcount: e.target.value,
-                                            }))
-                                          }
-                                          className="w-full rounded-lg border border-[#E6D194] bg-[#FFF9E2] px-2.5 py-1.5 text-xs text-[#231618] tabular-nums focus:outline-none focus:border-[#9E2A2B]"
-                                        />
-                                      </div>
-                                    )}
-
-                                    <fieldset
-                                      className={
-                                        supportsAlcohol
-                                          ? 'md:col-span-3'
-                                          : 'md:col-span-4'
-                                      }
-                                    >
-                                      <legend className="text-[11px] font-semibold text-[#4C373A] mb-1">
-                                        Food
-                                      </legend>
-                                      <div className="flex gap-1.5">
-                                        {(['veg', 'non_veg'] as const).map((opt) => (
-                                          <label
-                                            key={opt}
-                                            className={`flex-1 flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium cursor-pointer select-none ${
-                                              draft.foodPreference === opt
-                                                ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
-                                                : 'border-[#E6D194] bg-[#FFF9E2] text-[#4C373A]'
-                                            }`}
-                                          >
-                                            <input
-                                              type="radio"
-                                              name={`rsvp-food-${inv.slug}-${ev.id}`}
-                                              value={opt}
-                                              checked={draft.foodPreference === opt}
-                                              onChange={() => {}}
-                                              onClick={() => handleToggleFood(ev.id, opt)}
-                                              className="accent-[#9E2A2B]"
-                                            />
-                                            <span>{opt === 'veg' ? 'Veg' : 'Non-Veg'}</span>
-                                          </label>
-                                        ))}
-                                      </div>
-                                    </fieldset>
-
-                                    {supportsAlcohol && (
-                                      <fieldset className="md:col-span-3">
-                                        <legend className="text-[11px] font-semibold text-[#4C373A] mb-1">
-                                          Drinks
-                                        </legend>
-                                        <div className="flex gap-1.5">
-                                          {(['alcohol', 'no_alcohol'] as const).map(
-                                            (opt) => (
-                                              <label
-                                                key={opt}
-                                                className={`flex-1 flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium cursor-pointer select-none ${
-                                                  draft.alcoholPreference === opt
-                                                    ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
-                                                    : 'border-[#E6D194] bg-[#FFF9E2] text-[#4C373A]'
-                                                }`}
-                                              >
-                                                <input
-                                                  type="radio"
-                                                  name={`rsvp-alcohol-${inv.slug}-${ev.id}`}
-                                                  value={opt}
-                                                  checked={draft.alcoholPreference === opt}
-                                                  onChange={() => {}}
-                                                  onClick={() =>
-                                                    handleToggleAlcohol(ev.id, opt)
-                                                  }
-                                                  className="accent-[#9E2A2B]"
-                                                />
-                                                <span>
-                                                  {opt === 'alcohol'
-                                                    ? 'Alcohol'
-                                                    : 'No Alcohol'}
-                                                </span>
-                                              </label>
-                                            )
-                                          )}
-                                        </div>
-                                      </fieldset>
-                                    )}
-                                  </>
-                                )}
-                              </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingRowKey(null);
+                                  setEditDraft(createEmptyMehendiRsvpDraft());
+                                }}
+                                disabled={savingRowKey === row.rowKey}
+                                className="px-3 py-1.5 rounded-lg border border-[#E6D194] text-xs font-medium text-[#4C373A] hover:bg-[#F9E8AE] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveRow(row)}
+                                disabled={savingRowKey === row.rowKey}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#A13030] text-xs font-semibold text-[#FAF5EC] hover:bg-[#842222] disabled:opacity-60 cursor-pointer"
+                              >
+                                <Check
+                                  className="w-3.5 h-3.5"
+                                  aria-hidden="true"
+                                />
+                                {savingRowKey === row.rowKey
+                                  ? 'Saving…'
+                                  : 'Save RSVP'}
+                              </button>
                             </div>
-                          );
-                        })}
-                      </div>
-
-                      {saveError && (
-                        <p role="alert" className="text-xs font-medium text-[#9E2A2B]">
-                          {saveError}
-                        </p>
+                          </div>
+                        </div>
                       )}
-
-                      <div className="flex items-center justify-end gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingSlug(null);
-                            setDraftByEvent({});
-                          }}
-                          disabled={savingSlug === inv.slug}
-                          className="px-3 py-1.5 rounded-lg border border-[#E6D194] text-xs font-medium text-[#4C373A] hover:bg-[#F9E8AE] cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSaveInlineRsvp(inv)}
-                          disabled={savingSlug === inv.slug}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#A13030] text-xs font-semibold text-[#FAF5EC] hover:bg-[#842222] disabled:opacity-60 cursor-pointer"
-                        >
-                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                          {savingSlug === inv.slug ? 'Saving…' : 'Save RSVP'}
-                        </button>
-                      </div>
                     </div>
-                  )}
-                </div>
-              );
-            })
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
+
         {/* Footer Action */}
         <div className="px-6 py-3.5 bg-[#FDF3D0] border-t border-[#E6D194] flex justify-end shrink-0">
           <button
             type="button"
             onClick={onClose}
-            disabled={Boolean(savingSlug)}
+            disabled={Boolean(savingRowKey)}
             data-testid="check-rsvp-modal-close"
             className="min-h-[40px] rounded-lg bg-[#4D0A14] px-5 py-2 text-xs font-semibold tracking-[0.14em] uppercase text-[#FAF5EC] hover:bg-[#63111D] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]"
           >

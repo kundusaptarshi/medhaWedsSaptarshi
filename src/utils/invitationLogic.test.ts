@@ -6,32 +6,44 @@ import {
   buildGenericInvitationUrl,
   buildGenericWhatsAppMessage,
   buildGenericWhatsAppShareUrl,
-  buildInitialEventRsvpDrafts,
+  buildInitialMehendiRsvpDraft,
   buildInvitationUrl,
+  buildMehendiRsvpRows,
+  buildStudioUrl,
   buildWhatsAppMessage,
   buildWhatsAppShareUrl,
-  eventSupportsAlcohol,
   filterAndSortInvitations,
+  filterMehendiRsvpRows,
+  formatAlcoholChoiceLabel,
   formatEventAlcoholLabel,
   formatEventAttendanceLabel,
   formatEventFoodLabel,
-  formatEventHeadcountLabel,
+  formatGenericNickname,
+  formatGenericNicknameDisplay,
   formatGuestDisplayName,
+  generateGenericRsvpId,
   generateUniqueSlug,
+  GENERIC_NICKNAME_PREFIX,
   getCanonicalStudioTargetUrl,
-  normalizeEventRsvpEntry,
-  normalizeHeadcount,
+  isMehendiCocktailEvent,
+  isStudioPath,
+  MEHENDI_EVENT_ID,
+  normalizeGenericRsvpEntry,
+  normalizeMehendiRsvpEntry,
   normalizeRsvpByEvent,
   parseGenericInviteParams,
   parseInviteSlugFromPath,
+  resizeGuestRsvpDrafts,
+  resolveAppRoute,
   resolveInvitedEvents,
-  summarizePerEventRsvps,
-  validateAndNormalizePerEventRsvp,
-  STUDIO_PATH,
+  RSVP_ALCOHOL_CHOICES,
+  stripGenericNicknamePrefix,
   STUDIO_DISPLAY_PATH,
-  buildStudioUrl,
+  STUDIO_PATH,
+  summarizeMehendiRsvpRows,
   validateGenericInvitationDraft,
   validateInvitationDraft,
+  validateMehendiRsvpDraft,
   WEDDING_EVENTS,
 } from './invitationLogic';
 
@@ -47,15 +59,19 @@ const SAMPLE_INVITATIONS: InvitationRecord[] = [
       byEvent: {
         'mehendi-cocktail': {
           attending: 'coming',
-          headcount: 3,
-          foodPreference: 'non_veg',
-          alcoholPreference: 'alcohol',
-        },
-        wedding: {
-          attending: 'coming',
-          headcount: 4,
-          foodPreference: 'veg',
-          alcoholPreference: null,
+          headcount: 2,
+          guests: [
+            {
+              foodPreference: 'non_veg',
+              alcoholPreference: 'alcohol',
+              alcoholChoice: 'whiskey',
+            },
+            {
+              foodPreference: 'veg',
+              alcoholPreference: 'no_alcohol',
+              alcoholChoice: null,
+            },
+          ],
         },
       },
       respondedAtMs: 1795071000000,
@@ -71,23 +87,7 @@ const SAMPLE_INVITATIONS: InvitationRecord[] = [
     withFamily: false,
     displayGuestName: 'Rahul Chatterjee & Priya Chatterjee',
     eventIds: ['wedding', 'reception'],
-    rsvp: {
-      byEvent: {
-        wedding: {
-          attending: 'not_coming',
-          headcount: null,
-          foodPreference: null,
-          alcoholPreference: null,
-        },
-        reception: {
-          attending: 'coming',
-          headcount: 1,
-          foodPreference: 'non_veg',
-          alcoholPreference: null,
-        },
-      },
-      respondedAtMs: 1795067000000,
-    },
+    rsvp: null,
     createdBy: 'studio-host',
     createdAtMs: 1795066800000,
     updatedAtMs: 1795066800000,
@@ -98,7 +98,7 @@ const SAMPLE_INVITATIONS: InvitationRecord[] = [
     guestNames: ['Dr. Anirban Mukherjee'],
     withFamily: false,
     displayGuestName: 'Dr. Anirban Mukherjee',
-    eventIds: ['reception'],
+    eventIds: ['mehendi-cocktail', 'reception'],
     rsvp: null,
     createdBy: 'studio-host',
     createdAtMs: 1795063200000,
@@ -149,55 +149,89 @@ test('buildInvitationUrl, buildBrandedDisplayPath, and parseInviteSlugFromPath r
   assert.equal(parseInviteSlugFromPath('/invite/96329917/'), '96329917');
   assert.equal(parseInviteSlugFromPath('/invite/rahul-family'), 'rahul-family');
   assert.equal(parseInviteSlugFromPath('/invite/reference'), 'reference');
+  assert.equal(parseInviteSlugFromPath('/invite'), null);
+  assert.equal(parseInviteSlugFromPath('/invite/'), null);
   assert.equal(parseInviteSlugFromPath('/'), null);
   assert.equal(parseInviteSlugFromPath('/studio'), null);
   assert.equal(parseInviteSlugFromPath('/MedhaWedsSaptarshi/invite/96329917'), null);
   assert.equal(parseInviteSlugFromPath('/MedhaWedsSaptarshi/studio'), null);
 });
 
-test('STUDIO_PATH, STUDIO_DISPLAY_PATH, buildStudioUrl, and getCanonicalStudioTargetUrl enforce /studio without stray hashes', () => {
+test('Strict route handling: Studio opens ONLY on /studio and never redirects root or unknown paths', () => {
   assert.equal(STUDIO_PATH, '/studio');
   assert.equal(STUDIO_DISPLAY_PATH, '/studio');
   assert.equal(
     buildStudioUrl('https://medhawedssaptarshi.pages.dev'),
     'https://medhawedssaptarshi.pages.dev/studio'
   );
-  // Root, legacy studio path, and stray hashes normalize cleanly to /studio
-  assert.equal(getCanonicalStudioTargetUrl('/', '', ''), '/studio');
-  assert.equal(
-    getCanonicalStudioTargetUrl('/MedhaWedsSaptarshi/studio', '', ''),
-    '/studio'
-  );
-  assert.equal(
-    getCanonicalStudioTargetUrl('/', '#us-through-the-years', ''),
-    '/studio'
-  );
-  assert.equal(
-    getCanonicalStudioTargetUrl('/studio', '#us-through-the-years', ''),
-    '/studio'
-  );
-  assert.equal(
-    getCanonicalStudioTargetUrl('/studio/', '', '?foo=1'),
-    '/studio?foo=1'
-  );
-  // Already canonical returns null (prevents redundant replaceState loops)
+
+  // Strict studio path check
+  assert.equal(isStudioPath('/studio'), true);
+  assert.equal(isStudioPath('/studio/'), true);
+  assert.equal(isStudioPath('/'), false);
+  assert.equal(isStudioPath('/studio/extra'), false);
+  assert.equal(isStudioPath('/MedhaWedsSaptarshi/studio'), false);
+  assert.equal(isStudioPath('/unknown'), false);
+
+  // Strict route resolver
+  assert.deepEqual(resolveAppRoute('/studio'), { kind: 'studio' });
+  assert.deepEqual(resolveAppRoute('/studio/'), { kind: 'studio' });
+  assert.deepEqual(resolveAppRoute('/invite/96329917'), {
+    kind: 'invite',
+    slug: '96329917',
+  });
+  assert.deepEqual(resolveAppRoute('/'), { kind: 'not-found', reason: 'root' });
+  assert.deepEqual(resolveAppRoute('/invite'), {
+    kind: 'not-found',
+    reason: 'missing-slug',
+  });
+  assert.deepEqual(resolveAppRoute('/invite/'), {
+    kind: 'not-found',
+    reason: 'missing-slug',
+  });
+  assert.deepEqual(resolveAppRoute('/some/random/path'), {
+    kind: 'not-found',
+    reason: 'unknown',
+  });
+  assert.deepEqual(resolveAppRoute('/MedhaWedsSaptarshi/studio'), {
+    kind: 'not-found',
+    reason: 'unknown',
+  });
+
+  // getCanonicalStudioTargetUrl ONLY normalizes /studio/ or /studio#hash — NEVER root or invalid paths
+  assert.equal(getCanonicalStudioTargetUrl('/studio/', '', '?foo=1'), '/studio?foo=1');
+  assert.equal(getCanonicalStudioTargetUrl('/studio', '#section', ''), '/studio');
   assert.equal(getCanonicalStudioTargetUrl('/studio', '', ''), null);
-  assert.equal(getCanonicalStudioTargetUrl('/studio', '', '?foo=1'), null);
-  // Invite routes are never rewritten to studio
-  assert.equal(
-    getCanonicalStudioTargetUrl('/invite/reference', '#us-through-the-years', ''),
-    null
-  );
-  assert.equal(
-    getCanonicalStudioTargetUrl('/invite/96329917', '', ''),
-    null
-  );
+  assert.equal(getCanonicalStudioTargetUrl('/', '', ''), null);
+  assert.equal(getCanonicalStudioTargetUrl('/unknown', '', ''), null);
+  assert.equal(getCanonicalStudioTargetUrl('/invite/96329917', '', ''), null);
 });
 
-test('filterAndSortInvitations sorts newest first and filters by guest name, event, and bride/groom side', () => {
-  const sorted = filterAndSortInvitations(SAMPLE_INVITATIONS, '', 'all', 'all');
-  assert.equal(sorted.length, 3);
+test('filterAndSortInvitations sorts newest first and filters by guest name, TMP_ nickname, event, and side', () => {
+  const genericWithNick: InvitationRecord = {
+    slug: '51928374',
+    isGeneric: true,
+    nickname: 'TMP_OfficeTeam',
+    side: 'bride',
+    guestNames: ['Our Dear Guest'],
+    withFamily: false,
+    displayGuestName: 'Our Dear Guest',
+    eventIds: ['mehendi-cocktail', 'wedding'],
+    rsvp: null,
+    rsvps: [],
+    createdBy: 'studio-host',
+    createdAtMs: 1795079000000,
+    updatedAtMs: 1795079000000,
+  };
+
+  const all = [...SAMPLE_INVITATIONS, genericWithNick];
+  const sorted = filterAndSortInvitations(all, '', 'all', 'all');
+  assert.equal(sorted.length, 4);
   assert.ok(sorted[0].createdAtMs >= sorted[1].createdAtMs);
+
+  const byNickname = filterAndSortInvitations(all, 'officeteam', 'all', 'all');
+  assert.equal(byNickname.length, 1);
+  assert.equal(byNickname[0].slug, '51928374');
 
   const brideOnly = filterAndSortInvitations(SAMPLE_INVITATIONS, '', 'all', 'bride');
   assert.equal(brideOnly.length, 1);
@@ -230,19 +264,13 @@ test('validateInvitationDraft enforces side, guest names, and selected events', 
   assert.equal(validateInvitationDraft('bride', ['A'.repeat(121)], false, ['wedding']).valid, false);
 });
 
-test('buildWhatsAppMessage and buildWhatsAppShareUrl match exact final copy with invitation-specific URL', () => {
+test('buildWhatsAppMessage and buildWhatsAppShareUrl match exact updated copy with no QR code mention', () => {
   const inviteUrl = 'https://medhawedssaptarshi.pages.dev/invite/96329917';
   const expected = `❤️ *A WEDDING INVITATION* ❤️
 
-Some of life's most beautiful moments become even more special when shared with the people we hold dear.
-
 As we begin a beautiful new chapter together, we are delighted to invite you to be a part of our wedding celebrations. Your presence, love, and blessings would make this occasion truly unforgettable.
 
-We have created a wedding website with all the details of our celebrations and our invitation.
-
 ✨ *OUR WEDDING INVITATION* 🔗 ${inviteUrl}
-
-You can also scan the QR code attached to this message to access our invitation.
 
 We sincerely hope you will join us as we celebrate love, togetherness, and the beginning of our forever!
 
@@ -251,16 +279,39 @@ _*Medha & Saptarshi*_ ❤️`;
 
   const msg = buildWhatsAppMessage('Sourav Sen & Family', inviteUrl);
   assert.equal(msg, expected);
+  assert.equal(/QR/i.test(msg), false, 'WhatsApp message must not mention QR code');
+  assert.equal(msg.includes('\uFFFD'), false, 'WhatsApp message must not contain replacement chars');
+  assert.ok(msg.includes('\u{2764}\u{FE0F}'));
+  assert.ok(msg.includes('\u{2728}'));
+  assert.ok(msg.includes('\u{1F517}'));
 
   const waUrl = buildWhatsAppShareUrl('Sourav Sen & Family', inviteUrl);
-  assert.ok(waUrl.startsWith('https://wa.me/?text='));
-  assert.equal(decodeURIComponent(waUrl.replace('https://wa.me/?text=', '')), expected);
+  assert.ok(waUrl.startsWith('https://api.whatsapp.com/send?text='));
+  assert.equal(waUrl.includes('%25'), false, 'Share URL must not double-encode UTF-8 bytes');
+  const decoded = decodeURIComponent(
+    waUrl.replace('https://api.whatsapp.com/send?text=', '')
+  );
+  assert.equal(decoded, expected);
+  assert.equal(decoded.includes('\uFFFD'), false);
+
+  // Preview (*.run.app) and localhost origins normalize cleanly to production domain
+  const previewMsg = buildWhatsAppMessage(
+    'Sourav Sen & Family',
+    'https://ais-dev-example.asia-east1.run.app/invite/96329917'
+  );
+  assert.equal(previewMsg, expected);
+
+  const localMsg = buildWhatsAppMessage(
+    'Sourav Sen & Family',
+    'http://localhost:3000/invite/96329917'
+  );
+  assert.equal(localMsg, expected);
 });
 
 test('filterAndSortInvitations prioritizes updatedAtMs over createdAtMs so edited invitations move to top', () => {
   const editedOldest: InvitationRecord = {
-    ...SAMPLE_INVITATIONS[2], // oldest createdAtMs: 1795063200000
-    updatedAtMs: 1795090000000, // edited after SAMPLE_INVITATIONS[0] (1795070400000)
+    ...SAMPLE_INVITATIONS[2],
+    updatedAtMs: 1795090000000,
   };
   const sorted = filterAndSortInvitations(
     [SAMPLE_INVITATIONS[0], SAMPLE_INVITATIONS[1], editedOldest],
@@ -278,9 +329,38 @@ test('filterAndSortInvitations prioritizes updatedAtMs over createdAtMs so edite
   );
 });
 
-test('generic invitation URL builder, parser, validation, and WhatsApp share work without guest names', () => {
-  assert.equal(validateGenericInvitationDraft('groom', []).valid, false);
-  assert.equal(validateGenericInvitationDraft('groom', ['wedding', 'reception']).valid, true);
+test('generic invitation TMP_ nickname formatting, validation, URL builder, and WhatsApp share', () => {
+  assert.equal(GENERIC_NICKNAME_PREFIX, 'TMP_');
+  assert.equal(formatGenericNickname('College Friends'), 'TMP_College Friends');
+  assert.equal(formatGenericNickname('TMP_College Friends'), 'TMP_College Friends');
+  assert.equal(formatGenericNickname('tmp_office'), 'TMP_office');
+  assert.equal(formatGenericNickname('   '), '');
+  assert.equal(stripGenericNicknamePrefix('TMP_College Friends'), 'College Friends');
+  assert.equal(formatGenericNicknameDisplay('TMP_College Friends'), 'Nickname: College Friends');
+  assert.equal(formatGenericNicknameDisplay('Office Team'), 'Nickname: Office Team');
+  assert.equal(
+    formatGenericNicknameDisplay({
+      nickname: 'TMP_Office Team',
+      displayGuestName: 'Our Dear Guest',
+      slug: '51928374',
+    }),
+    'Nickname: Office Team'
+  );
+  assert.equal(
+    formatGenericNicknameDisplay('TMP_College Friends').includes('TMP_'),
+    false
+  );
+
+  // Validation requires non-empty nickname AND at least one event
+  assert.equal(validateGenericInvitationDraft('groom', '', ['wedding']).valid, false);
+  assert.equal(validateGenericInvitationDraft('groom', 'TMP_', ['wedding']).valid, false);
+  assert.equal(validateGenericInvitationDraft('groom', 'Office Team', []).valid, false);
+  const validGeneric = validateGenericInvitationDraft('groom', 'Office Team', [
+    'wedding',
+    'reception',
+  ]);
+  assert.equal(validGeneric.valid, true);
+  assert.deepEqual(validGeneric.errors, []);
 
   const url = buildGenericInvitationUrl(
     'groom',
@@ -297,298 +377,380 @@ test('generic invitation URL builder, parser, validation, and WhatsApp share wor
   assert.deepEqual(parsed.eventIds, ['mehendi-cocktail', 'wedding', 'reception']);
 
   const dbGenericUrl = buildInvitationUrl('51928374', 'https://medhawedssaptarshi.pages.dev');
-  assert.equal(
-    dbGenericUrl,
-    'https://medhawedssaptarshi.pages.dev/invite/51928374'
-  );
-
   const msg = buildGenericWhatsAppMessage(dbGenericUrl);
   assert.ok(msg.includes(`✨ *OUR WEDDING INVITATION* 🔗 ${dbGenericUrl}`));
-  assert.ok(!msg.includes('generic?side='));
-  assert.ok(msg.includes('_*Medha & Saptarshi*_ ❤️'));
+  assert.equal(/QR/i.test(msg), false);
 
   const waUrl = buildGenericWhatsAppShareUrl(dbGenericUrl);
-  assert.ok(waUrl.startsWith('https://wa.me/?text='));
-  assert.equal(decodeURIComponent(waUrl.replace('https://wa.me/?text=', '')), msg);
+  assert.ok(waUrl.startsWith('https://api.whatsapp.com/send?text='));
+  assert.equal(
+    decodeURIComponent(waUrl.replace('https://api.whatsapp.com/send?text=', '')),
+    msg
+  );
 });
 
-test('buildInitialEventRsvpDrafts and validateAndNormalizePerEventRsvp scope to applicable events, validate headcount, and allow clearing radios', () => {
-  const drafts = buildInitialEventRsvpDrafts(
-    SAMPLE_INVITATIONS[0].eventIds,
-    SAMPLE_INVITATIONS[0].rsvp
+test('Mehendi/Cocktail per-guest RSVP validation handles With Family, Without Family fixed count, and all 6 alcohol choices', () => {
+  assert.equal(isMehendiCocktailEvent(MEHENDI_EVENT_ID), true);
+  assert.equal(isMehendiCocktailEvent('wedding'), false);
+  assert.deepEqual(
+    RSVP_ALCOHOL_CHOICES.map((c) => c.label),
+    ['Beer', 'Whiskey', 'Rum', 'Wine', 'Vodka', 'Cocktails']
   );
-  assert.deepEqual(Object.keys(drafts), ['mehendi-cocktail', 'wedding']);
-  assert.equal(drafts['mehendi-cocktail'].headcount, '3');
-  assert.equal(drafts.wedding.foodPreference, 'veg');
 
-  // Invalid headcount (0 or decimal) is rejected
-  const invalidCount = validateAndNormalizePerEventRsvp(['mehendi-cocktail'], {
-    'mehendi-cocktail': {
-      attending: 'coming',
-      headcount: '0',
-      foodPreference: 'veg',
-      alcoholPreference: 'no_alcohol',
-    },
-  });
-  assert.equal(invalidCount.valid, false);
+  // Initial draft hydrates multi-guest preferences cleanly
+  const initial = buildInitialMehendiRsvpDraft(
+    SAMPLE_INVITATIONS[0].rsvp?.byEvent[MEHENDI_EVENT_ID]
+  );
+  assert.equal(initial.attending, 'coming');
+  assert.equal(initial.headcount, 2);
+  assert.equal(initial.guests.length, 2);
+  assert.equal(initial.guests[0].foodPreference, 'non_veg');
+  assert.equal(initial.guests[0].alcoholPreference, 'alcohol');
+  assert.equal(initial.guests[0].alcoholChoice, 'whiskey');
+  assert.equal(initial.guests[1].foodPreference, 'veg');
+  assert.equal(initial.guests[1].alcoholPreference, 'no_alcohol');
+  assert.equal(initial.guests[1].alcoholChoice, '');
 
-  // Clearing food/alcohol radios while keeping coming + clearing an event completely
-  const partiallyCleared = validateAndNormalizePerEventRsvp(
-    ['mehendi-cocktail', 'wedding'],
+  // Resizing preserves existing guest choices
+  const expanded = resizeGuestRsvpDrafts(initial.guests, 3);
+  assert.equal(expanded.length, 3);
+  assert.equal(expanded[0].alcoholChoice, 'whiskey');
+  assert.equal(expanded[2].foodPreference, '');
+
+  // Generic invite requires guest name
+  const missingName = validateMehendiRsvpDraft(
     {
-      'mehendi-cocktail': {
-        attending: 'coming',
-        headcount: '3',
-        foodPreference: 'non_veg',
-        alcoholPreference: '',
-      },
-      wedding: {
-        attending: '',
-        headcount: '1',
-        foodPreference: '',
-        alcoholPreference: '',
-      },
-      // Non-applicable event must be ignored
-      reception: {
-        attending: 'coming',
-        headcount: '5',
-        foodPreference: 'veg',
-        alcoholPreference: 'alcohol',
-      },
-    }
-  );
-  assert.equal(partiallyCleared.valid, true);
-  assert.deepEqual(partiallyCleared.byEvent, {
-    'mehendi-cocktail': {
-      attending: 'coming',
-      headcount: 3,
-      foodPreference: 'non_veg',
-      alcoholPreference: null,
-    },
-  });
-
-  // Clearing all events yields an empty byEvent map (saved as rsvp: null)
-  const allCleared = validateAndNormalizePerEventRsvp(['wedding'], {
-    wedding: {
-      attending: '',
-      headcount: '1',
-      foodPreference: '',
-      alcoholPreference: '',
-    },
-  });
-  assert.equal(allCleared.valid, true);
-  assert.deepEqual(allCleared.byEvent, {});
-  // Non-family invitations (allowHeadcount=false) always force headcount to 1,
-  // and alcoholPreference is strictly stripped for every event except mehendi-cocktail.
-  assert.equal(eventSupportsAlcohol('mehendi-cocktail'), true);
-  assert.equal(eventSupportsAlcohol('wedding'), false);
-  assert.equal(eventSupportsAlcohol('reception'), false);
-
-  const nonFamilyNormalized = validateAndNormalizePerEventRsvp(
-    ['mehendi-cocktail', 'wedding'],
-    {
-      'mehendi-cocktail': {
-        attending: 'coming',
-        headcount: '9',
-        foodPreference: 'veg',
-        alcoholPreference: 'alcohol',
-      },
-      wedding: {
-        attending: 'coming',
-        headcount: '5',
-        foodPreference: 'non_veg',
-        alcoholPreference: 'alcohol',
-      },
-    },
-    false
-  );
-  assert.equal(nonFamilyNormalized.valid, true);
-  assert.deepEqual(nonFamilyNormalized.byEvent, {
-    'mehendi-cocktail': {
+      guestName: '   ',
       attending: 'coming',
       headcount: 1,
+      guests: [
+        {
+          foodPreference: 'veg',
+          alcoholPreference: 'alcohol',
+          alcoholChoice: 'cocktails',
+        },
+      ],
+    },
+    { requireGuestName: true }
+  );
+  assert.equal(missingName.valid, false);
+
+  // Coming with Cocktails & Non-Alcohol (clears rogue alcoholChoice) across 2 guests
+  const multiGuestValid = validateMehendiRsvpDraft(
+    {
+      guestName: 'Riya Ghosh',
+      attending: 'coming',
+      headcount: 2,
+      guests: [
+        {
+          foodPreference: 'veg',
+          alcoholPreference: 'alcohol',
+          alcoholChoice: 'cocktails',
+        },
+        {
+          foodPreference: 'non_veg',
+          alcoholPreference: 'no_alcohol',
+          alcoholChoice: 'wine', // MUST be nulled
+        },
+      ],
+    },
+    { requireGuestName: true }
+  );
+  assert.equal(multiGuestValid.valid, true);
+  assert.deepEqual(multiGuestValid.entry, {
+    attending: 'coming',
+    headcount: 2,
+    guests: [
+      {
+        foodPreference: 'veg',
+        alcoholPreference: 'alcohol',
+        alcoholChoice: 'cocktails',
+      },
+      {
+        foodPreference: 'non_veg',
+        alcoholPreference: 'no_alcohol',
+        alcoholChoice: null,
+      },
+    ],
+  });
+
+  // Without Family enforces fixedHeadcount even if draft.headcount differs
+  const fixedWithoutFamily = validateMehendiRsvpDraft(
+    {
+      guestName: '',
+      attending: 'coming',
+      headcount: 5,
+      guests: [
+        {
+          foodPreference: 'veg',
+          alcoholPreference: 'alcohol',
+          alcoholChoice: 'beer',
+        },
+        {
+          foodPreference: 'non_veg',
+          alcoholPreference: 'no_alcohol',
+          alcoholChoice: '',
+        },
+      ],
+    },
+    { requireGuestName: false, fixedHeadcount: 2 }
+  );
+  assert.equal(fixedWithoutFamily.valid, true);
+  assert.equal(fixedWithoutFamily.entry?.headcount, 2);
+  assert.equal(fixedWithoutFamily.entry?.guests.length, 2);
+
+  // Missing alcoholChoice when Alcohol is selected fails validation
+  const missingDrink = validateMehendiRsvpDraft(
+    {
+      guestName: '',
+      attending: 'coming',
+      headcount: 1,
+      guests: [
+        {
+          foodPreference: 'veg',
+          alcoholPreference: 'alcohol',
+          alcoholChoice: '',
+        },
+      ],
+    },
+    { requireGuestName: false }
+  );
+  assert.equal(missingDrink.valid, false);
+
+  // Choosing Not Coming resets headcount to null and guests to []
+  const notComing = validateMehendiRsvpDraft(
+    {
+      guestName: 'Arjun Bose',
+      attending: 'not_coming',
+      headcount: 3,
+      guests: [
+        {
+          foodPreference: 'non_veg',
+          alcoholPreference: 'alcohol',
+          alcoholChoice: 'rum',
+        },
+      ],
+    },
+    { requireGuestName: true }
+  );
+  assert.equal(notComing.valid, true);
+  assert.deepEqual(notComing.entry, {
+    attending: 'not_coming',
+    headcount: null,
+    guests: [],
+  });
+
+  // Personalized invite allows clearing attendance -> entry: null
+  const clearedPersonal = validateMehendiRsvpDraft(
+    {
+      guestName: '',
+      attending: '',
+      headcount: 1,
+      guests: [{ foodPreference: '', alcoholPreference: '', alcoholChoice: '' }],
+    },
+    { requireGuestName: false, allowEmptyAttendance: true }
+  );
+  assert.equal(clearedPersonal.valid, true);
+  assert.equal(clearedPersonal.entry, null);
+});
+
+test('normalizeMehendiRsvpEntry upgrades legacy single-guest entries and enforces strict schema', () => {
+  // Legacy single-guest payload upgrades cleanly to 1-guest array
+  const upgraded = normalizeRsvpByEvent({
+    'mehendi-cocktail': {
+      attending: 'coming',
       foodPreference: 'veg',
       alcoholPreference: 'alcohol',
+      alcoholChoice: 'vodka',
     },
     wedding: {
       attending: 'coming',
-      headcount: 1,
       foodPreference: 'non_veg',
-      alcoholPreference: null,
     },
+  });
+
+  assert.deepEqual(Object.keys(upgraded), ['mehendi-cocktail']);
+  assert.deepEqual(upgraded['mehendi-cocktail'], {
+    attending: 'coming',
+    headcount: 1,
+    guests: [
+      {
+        foodPreference: 'veg',
+        alcoholPreference: 'alcohol',
+        alcoholChoice: 'vodka',
+      },
+    ],
+  });
+
+  // Invalid alcohol choice becomes null
+  assert.deepEqual(
+    normalizeMehendiRsvpEntry({
+      attending: 'coming',
+      headcount: 1,
+      guests: [
+        {
+          foodPreference: 'non_veg',
+          alcoholPreference: 'alcohol',
+          alcoholChoice: 'tequila',
+        },
+      ],
+    }),
+    {
+      attending: 'coming',
+      headcount: 1,
+      guests: [
+        {
+          foodPreference: 'non_veg',
+          alcoholPreference: 'alcohol',
+          alcoholChoice: null,
+        },
+      ],
+    }
+  );
+
+  // Generic RSVP ID and multi-guest entry normalization
+  const generatedId = generateGenericRsvpId();
+  assert.match(generatedId, /^[a-zA-Z0-9_-]+$/);
+  const genericEntry = normalizeGenericRsvpEntry({
+    id: generatedId,
+    guestName: '  Ananya Das  ',
+    attending: 'coming',
+    headcount: 2,
+    guests: [
+      {
+        foodPreference: 'non_veg',
+        alcoholPreference: 'alcohol',
+        alcoholChoice: 'cocktails',
+      },
+      {
+        foodPreference: 'veg',
+        alcoholPreference: 'alcohol',
+        alcoholChoice: 'beer',
+      },
+    ],
+    respondedAtMs: 1795072000000,
+  });
+  assert.deepEqual(genericEntry, {
+    id: generatedId,
+    guestName: 'Ananya Das',
+    attending: 'coming',
+    headcount: 2,
+    guests: [
+      {
+        foodPreference: 'non_veg',
+        alcoholPreference: 'alcohol',
+        alcoholChoice: 'cocktails',
+      },
+      {
+        foodPreference: 'veg',
+        alcoholPreference: 'alcohol',
+        alcoholChoice: 'beer',
+      },
+    ],
+    respondedAtMs: 1795072000000,
   });
 });
 
-test('summarizePerEventRsvps and per-event formatters compute accurate headcount totals and enforce mehendi-only alcohol & non-family headcount=1', () => {
-  const allSummary = summarizePerEventRsvps(SAMPLE_INVITATIONS, 'all');
-  assert.deepEqual(allSummary, {
-    totalSlots: 5,
-    coming: 3,
-    totalHeadcount: 8, // 3 (mehendi) + 4 (wedding) + 1 (reception, withFamily=false)
+test('buildMehendiRsvpRows expands generic rsvps with TMP_ nickname and summarizes per-guest totals across all 6 alcohol choices', () => {
+  const genericInvite: InvitationRecord = {
+    slug: '51928374',
+    isGeneric: true,
+    nickname: 'TMP_CollegeFriends',
+    side: 'bride',
+    guestNames: ['Our Dear Guest'],
+    withFamily: false,
+    displayGuestName: 'Our Dear Guest',
+    eventIds: ['mehendi-cocktail', 'wedding'],
+    rsvp: null,
+    rsvps: [
+      {
+        id: 'gr_1',
+        guestName: 'Riya Ghosh',
+        attending: 'coming',
+        headcount: 2,
+        guests: [
+          {
+            foodPreference: 'veg',
+            alcoholPreference: 'alcohol',
+            alcoholChoice: 'wine',
+          },
+          {
+            foodPreference: 'non_veg',
+            alcoholPreference: 'alcohol',
+            alcoholChoice: 'cocktails',
+          },
+        ],
+        respondedAtMs: 1795075000000,
+      },
+      {
+        id: 'gr_2',
+        guestName: 'Arjun Bose',
+        attending: 'not_coming',
+        headcount: null,
+        guests: [],
+        respondedAtMs: 1795074000000,
+      },
+    ],
+    createdBy: 'studio-host',
+    createdAtMs: 1795073000000,
+    updatedAtMs: 1795075000000,
+  };
+
+  // SAMPLE_INVITATIONS[1] (Rahul & Priya) is NOT invited to mehendi-cocktail -> must be excluded
+  const rows = buildMehendiRsvpRows([...SAMPLE_INVITATIONS, genericInvite]);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(
+    rows.map((r) => `${r.source}:${r.guestName}:${r.genericNickname ?? ''}`),
+    [
+      'generic:Riya Ghosh:TMP_CollegeFriends',
+      'generic:Arjun Bose:TMP_CollegeFriends',
+      'personal:Sourav Sen & Family:',
+      'personal:Dr. Anirban Mukherjee:',
+    ]
+  );
+
+  // Filter by status, side, and TMP_ nickname
+  assert.equal(filterMehendiRsvpRows(rows, '', 'all', 'coming').length, 2);
+  assert.equal(filterMehendiRsvpRows(rows, '', 'all', 'not_coming').length, 1);
+  assert.equal(filterMehendiRsvpRows(rows, '', 'all', 'pending').length, 1);
+  assert.equal(filterMehendiRsvpRows(rows, 'collegefriends', 'bride', 'all').length, 2);
+
+  // Summary counts individual guests across all coming rows:
+  // Riya Ghosh (2 guests: 1 Veg + Wine, 1 Non-Veg + Cocktails)
+  // Sourav Sen & Family (2 guests: 1 Non-Veg + Whiskey, 1 Veg + Non-Alcohol)
+  // Arjun Bose (Not Coming), Dr. Anirban Mukherjee (Pending)
+  const summary = summarizeMehendiRsvpRows(rows);
+  assert.deepEqual(summary, {
+    total: 4,
+    coming: 4,
+    comingResponses: 2,
     notComing: 1,
     pending: 1,
-    veg: 4, // 4 (wedding)
-    nonVeg: 4, // 3 (mehendi) + 1 (reception)
-    alcohol: 3, // 3 (mehendi)
-    noAlcohol: 0,
-  });
-
-  const receptionSummary = summarizePerEventRsvps(SAMPLE_INVITATIONS, 'reception');
-  assert.deepEqual(receptionSummary, {
-    totalSlots: 2,
-    coming: 1,
-    totalHeadcount: 1,
-    notComing: 0,
-    pending: 1,
-    veg: 0,
-    nonVeg: 1,
-    alcohol: 0,
-    noAlcohol: 0,
-  });
-
-  const comingEntry = SAMPLE_INVITATIONS[0].rsvp?.byEvent['mehendi-cocktail'];
-  assert.equal(formatEventAttendanceLabel(comingEntry), 'Coming');
-  assert.equal(formatEventHeadcountLabel(comingEntry, true), '3');
-  assert.equal(formatEventHeadcountLabel(comingEntry, false), '1');
-  assert.equal(formatEventFoodLabel(comingEntry), 'Non-Veg');
-  assert.equal(formatEventAlcoholLabel(comingEntry, 'mehendi-cocktail'), 'Alcohol');
-  assert.equal(formatEventAlcoholLabel(comingEntry, 'wedding'), '—');
-
-  const notComingEntry = SAMPLE_INVITATIONS[1].rsvp?.byEvent.wedding;
-  assert.equal(formatEventAttendanceLabel(notComingEntry), 'Not Coming');
-  assert.equal(formatEventHeadcountLabel(notComingEntry, false), '—');
-  assert.equal(formatEventFoodLabel(notComingEntry), '—');
-  assert.equal(formatEventAlcoholLabel(notComingEntry, 'wedding'), '—');
-
-  assert.equal(formatEventAttendanceLabel(undefined), 'Pending');
-  assert.equal(formatEventHeadcountLabel(undefined, false), '—');
-  assert.equal(formatEventFoodLabel(undefined), '—');
-  assert.equal(formatEventAlcoholLabel(undefined, 'mehendi-cocktail'), '—');
-});
-
-test('normalizeHeadcount, normalizeEventRsvpEntry, and normalizeRsvpByEvent strictly satisfy Firestore isValidEventRsvpEntry rules across all 6 events', () => {
-  // Headcount parsing with parseInt + clamping [1, 50] + default 1
-  assert.equal(normalizeHeadcount('4'), 4);
-  assert.equal(normalizeHeadcount(12), 12);
-  assert.equal(normalizeHeadcount('0'), 1);
-  assert.equal(normalizeHeadcount('-3'), 1);
-  assert.equal(normalizeHeadcount('99'), 50);
-  assert.equal(normalizeHeadcount(''), 1);
-  assert.equal(normalizeHeadcount(undefined), 1);
-  assert.equal(normalizeHeadcount(null), 1);
-  assert.equal(normalizeHeadcount('abc'), 1);
-
-  // Unknown event ID returns null
-  assert.equal(
-    normalizeEventRsvpEntry('sangeet', { attending: 'coming', headcount: 2 }),
-    null
-  );
-
-  // Full 6-event payload with dirty fields, missing keys, empty strings, out-of-range headcounts,
-  // alcohol set on non-mehendi events, and non-null values on not_coming
-  const normalizedAllSix = normalizeRsvpByEvent({
-    'mehendi-cocktail': {
-      attending: 'coming',
-      headcount: '3',
-      foodPreference: 'non_veg',
-      alcoholPreference: 'alcohol',
-      extraRogueKey: 'strip-me',
-    },
-    aiburobhat: {
-      attending: 'coming',
-      headcount: '',
-      foodPreference: '',
-      alcoholPreference: 'alcohol', // MUST be forced to null
-    },
-    haldi: {
-      attending: 'coming',
-      headcount: '75', // MUST clamp to 50
-      foodPreference: 'veg',
-      // alcoholPreference missing -> MUST be explicitly null
-    },
-    wedding: {
-      attending: 'coming',
-      headcount: '0', // MUST clamp to 1
-      foodPreference: 'invalid_food', // MUST become null
-      alcoholPreference: 'no_alcohol', // MUST be forced to null
-    },
-    boubhat: {
-      attending: 'not_coming',
-      headcount: 5, // MUST be null
-      foodPreference: 'veg', // MUST be null
-      alcoholPreference: 'alcohol', // MUST be null
-    },
-    reception: {
-      attending: 'coming',
-      headcount: 2,
-      foodPreference: 'non_veg',
-      alcoholPreference: '',
-    },
-    'invalid-event': {
-      attending: 'coming',
-      headcount: 1,
-      foodPreference: 'veg',
-      alcoholPreference: null,
+    veg: 2,
+    nonVeg: 2,
+    alcohol: 3,
+    noAlcohol: 1,
+    alcoholChoices: {
+      beer: 0,
+      whiskey: 1,
+      rum: 0,
+      wine: 1,
+      vodka: 0,
+      cocktails: 1,
     },
   });
 
-  assert.deepEqual(Object.keys(normalizedAllSix), [
-    'mehendi-cocktail',
-    'aiburobhat',
-    'haldi',
-    'wedding',
-    'boubhat',
-    'reception',
-  ]);
+  // Formatters
+  assert.equal(formatEventAttendanceLabel(rows[0].entry), 'Coming');
+  assert.equal(formatEventFoodLabel(rows[0].entry), '1 Veg, 1 Non-Veg');
+  assert.equal(formatEventAlcoholLabel(rows[0].entry), '2 Alcohol');
+  assert.equal(formatAlcoholChoiceLabel(rows[0].entry), '1 Wine, 1 Cocktails');
 
-  for (const entry of Object.values(normalizedAllSix)) {
-    assert.deepEqual(Object.keys(entry).sort(), [
-      'alcoholPreference',
-      'attending',
-      'foodPreference',
-      'headcount',
-    ]);
-    for (const val of Object.values(entry)) {
-      assert.notEqual(val, undefined);
-    }
-  }
+  assert.equal(formatEventAttendanceLabel(rows[1].entry), 'Not Coming');
+  assert.equal(formatEventFoodLabel(rows[1].entry), '—');
+  assert.equal(formatEventAlcoholLabel(rows[1].entry), '—');
+  assert.equal(formatAlcoholChoiceLabel(rows[1].entry), '—');
 
-  assert.deepEqual(normalizedAllSix, {
-    'mehendi-cocktail': {
-      attending: 'coming',
-      headcount: 3,
-      foodPreference: 'non_veg',
-      alcoholPreference: 'alcohol',
-    },
-    aiburobhat: {
-      attending: 'coming',
-      headcount: 1,
-      foodPreference: null,
-      alcoholPreference: null,
-    },
-    haldi: {
-      attending: 'coming',
-      headcount: 50,
-      foodPreference: 'veg',
-      alcoholPreference: null,
-    },
-    wedding: {
-      attending: 'coming',
-      headcount: 1,
-      foodPreference: null,
-      alcoholPreference: null,
-    },
-    boubhat: {
-      attending: 'not_coming',
-      headcount: null,
-      foodPreference: null,
-      alcoholPreference: null,
-    },
-    reception: {
-      attending: 'coming',
-      headcount: 2,
-      foodPreference: 'non_veg',
-      alcoholPreference: null,
-    },
-  });
+  assert.equal(formatEventAttendanceLabel(rows[3].entry), 'Pending');
+  assert.equal(formatAlcoholChoiceLabel(rows[3].entry), '—');
 });

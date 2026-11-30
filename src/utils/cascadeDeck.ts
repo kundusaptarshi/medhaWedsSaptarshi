@@ -70,7 +70,7 @@ export function buildInviteCascadeSections(
   sections.push({
     id: 'closing',
     kind: 'closing',
-    label: 'RSVP & Blessings',
+    label: 'Blessings',
     theme: 'yellow',
     singleScreen: true,
   });
@@ -317,7 +317,7 @@ export function buildCinemaScenes(
     id: 'closing',
     chapterId: 'closing',
     kind: 'closing',
-    label: 'RSVP & Blessings',
+    label: 'Blessings',
     theme: 'yellow',
   });
 
@@ -898,6 +898,49 @@ export function computeCelebrationsChromeState(
     opacity: 0,
     interactive: false,
   };
+}
+
+export interface ScrollRopeVisibility {
+  showUp: boolean;
+  showDown: boolean;
+}
+
+/**
+ * Determines visibility for the right-edge Scroll Up ("roll") rope and
+ * Scroll Down pull-rope:
+ * - Both hidden while the opening velvet curtain/seal is still mounted or when <= 1 scene.
+ * - First section (index 0): upscroll hidden, downscroll visible.
+ * - Middle sections: both upscroll and downscroll visible.
+ * - Last section (index === totalScenes - 1): upscroll visible, downscroll hidden.
+ */
+export function getScrollRopeVisibility(
+  activeSceneIndex: number,
+  totalScenes: number,
+  sealRemoved: boolean
+): ScrollRopeVisibility {
+  if (!sealRemoved || totalScenes <= 1) {
+    return { showUp: false, showDown: false };
+  }
+  const maxIndex = totalScenes - 1;
+  const clamped = Math.max(0, Math.min(maxIndex, activeSceneIndex));
+  return {
+    showUp: clamped > 0,
+    showDown: clamped < maxIndex,
+  };
+}
+
+/**
+ * Computes the clamped target scene index when clicking either the
+ * Scroll Up roll rope ('up') or Scroll Down pull rope ('down').
+ */
+export function getAdjacentSceneIndex(
+  activeSceneIndex: number,
+  totalScenes: number,
+  direction: 'up' | 'down'
+): number {
+  const maxIndex = Math.max(0, totalScenes - 1);
+  const delta = direction === 'up' ? -1 : 1;
+  return Math.max(0, Math.min(maxIndex, activeSceneIndex + delta));
 }
 
 

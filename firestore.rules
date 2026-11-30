@@ -2,7 +2,7 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Global default-deny safety net
+    // Global default-deny safety net (no standalone /rsvps or other collections permitted)
     match /{document=**} {
       allow read, write: if false;
     }
@@ -16,6 +16,13 @@ service cloud.firestore {
       return slug is string && slug.size() >= 2 && slug.size() <= 100 && slug.matches('^[a-z0-9\\-]+$');
     }
 
+    function isValidGenericNickname(nickname) {
+      return nickname is string &&
+        nickname.size() >= 5 &&
+        nickname.size() <= 120 &&
+        nickname.matches('^TMP_.+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -24,8 +31,94 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // --- Per-Event RSVP Validation Blueprint (expression-budget safe for all 6 events) ---
-    function isValidEventRsvpEntry(entry, allowAlcohol) {
+    function isValidAlcoholChoice(choice) {
+      return choice == null || (
+        choice is string &&
+        choice.size() >= 1 &&
+        choice.size() <= 20 &&
+        choice in ['beer', 'whiskey', 'rum', 'wine', 'vodka', 'cocktails']
+      );
+    }
+
+    // --- Per-Guest Preference Validation ---
+    function isValidGuestPreference(guest) {
+      return guest is map &&
+        guest.size() == 3 &&
+        guest.keys().hasOnly(['foodPreference', 'alcoholPreference', 'alcoholChoice']) &&
+        (guest.foodPreference == null || guest.foodPreference in ['veg', 'non_veg']) &&
+        (guest.alcoholPreference == null || guest.alcoholPreference in ['alcohol', 'no_alcohol']) &&
+        (
+          (guest.alcoholPreference == 'alcohol' && isValidAlcoholChoice(guest.alcoholChoice)) ||
+          (guest.alcoholPreference != 'alcohol' && guest.alcoholChoice == null)
+        );
+    }
+
+    function isValidGuestPreferenceList(guests, expectedHeadcount) {
+      return guests is list &&
+        expectedHeadcount is int &&
+        expectedHeadcount >= 1 &&
+        expectedHeadcount <= 20 &&
+        guests.size() == expectedHeadcount &&
+        isValidGuestPreference(guests[0]) &&
+        (guests.size() == 1 || isValidGuestPreference(guests[guests.size() - 1]));
+    }
+
+    // --- Strict Multi-Guest Mehendi / Cocktail RSVP Validation (new writes) ---
+    function isValidMehendiRsvpEntry(entry) {
+      return entry is map &&
+        entry.size() == 3 &&
+        entry.keys().hasOnly(['attending', 'headcount', 'guests']) &&
+        (
+          (
+            entry.attending == 'coming' &&
+            isValidGuestPreferenceList(entry.guests, entry.headcount)
+          ) || (
+            entry.attending == 'not_coming' &&
+            entry.headcount == null &&
+            entry.guests is list &&
+            entry.guests.size() == 0
+          )
+        );
+    }
+
+    function isValidStrictMehendiRsvp(rsvp) {
+      return rsvp == null || (
+        rsvp is map &&
+        rsvp.size() == 2 &&
+        rsvp.keys().hasOnly(['byEvent', 'respondedAt']) &&
+        rsvp.byEvent is map &&
+        rsvp.byEvent.size() == 1 &&
+        rsvp.byEvent.keys().hasOnly(['mehendi-cocktail']) &&
+        'mehendi-cocktail' in rsvp.byEvent &&
+        isValidMehendiRsvpEntry(rsvp.byEvent['mehendi-cocktail']) &&
+        rsvp.respondedAt is timestamp
+      );
+    }
+
+    // --- Legacy-Compatible RSVP Validation (preserves host editing on older docs without relaxing new RSVP writes) ---
+    function isValidLegacySingleGuestMehendiEntry(entry) {
+      return entry is map &&
+        entry.size() == 4 &&
+        entry.keys().hasOnly(['attending', 'foodPreference', 'alcoholPreference', 'alcoholChoice']) &&
+        (
+          (
+            entry.attending == 'coming' &&
+            (entry.foodPreference == null || entry.foodPreference in ['veg', 'non_veg']) &&
+            (entry.alcoholPreference == null || entry.alcoholPreference in ['alcohol', 'no_alcohol']) &&
+            (
+              (entry.alcoholPreference == 'alcohol' && isValidAlcoholChoice(entry.alcoholChoice)) ||
+              (entry.alcoholPreference != 'alcohol' && entry.alcoholChoice == null)
+            )
+          ) || (
+            entry.attending == 'not_coming' &&
+            entry.foodPreference == null &&
+            entry.alcoholPreference == null &&
+            entry.alcoholChoice == null
+          )
+        );
+    }
+
+    function isValidLegacyEventRsvpEntry(entry, allowAlcohol) {
       return entry is map &&
         entry.size() == 4 &&
         entry.keys().hasOnly(['attending', 'headcount', 'foodPreference', 'alcoholPreference']) &&
@@ -35,8 +128,8 @@ service cloud.firestore {
             entry.headcount is int &&
             entry.headcount >= 1 &&
             entry.headcount <= 50 &&
-            (entry.foodPreference == null || entry.foodPreference == 'veg' || entry.foodPreference == 'non_veg') &&
-            (entry.alcoholPreference == null || (allowAlcohol && (entry.alcoholPreference == 'alcohol' || entry.alcoholPreference == 'no_alcohol')))
+            (entry.foodPreference == null || entry.foodPreference in ['veg', 'non_veg']) &&
+            (entry.alcoholPreference == null || (allowAlcohol && entry.alcoholPreference in ['alcohol', 'no_alcohol']))
           ) || (
             entry.attending == 'not_coming' &&
             entry.headcount == null &&
@@ -46,8 +139,8 @@ service cloud.firestore {
         );
     }
 
-    function isValidRsvp(rsvp) {
-      return rsvp == null || (
+    function isValidStoredRsvp(rsvp) {
+      return isValidStrictMehendiRsvp(rsvp) || (
         rsvp is map &&
         rsvp.size() == 2 &&
         rsvp.keys().hasOnly(['byEvent', 'respondedAt']) &&
@@ -55,25 +148,130 @@ service cloud.firestore {
         rsvp.byEvent.keys().hasOnly([
           'mehendi-cocktail', 'aiburobhat', 'haldi', 'wedding', 'boubhat', 'reception'
         ]) &&
-        (!('mehendi-cocktail' in rsvp.byEvent) || isValidEventRsvpEntry(rsvp.byEvent['mehendi-cocktail'], true)) &&
-        (!('aiburobhat' in rsvp.byEvent) || isValidEventRsvpEntry(rsvp.byEvent['aiburobhat'], false)) &&
-        (!('haldi' in rsvp.byEvent) || isValidEventRsvpEntry(rsvp.byEvent['haldi'], false)) &&
-        (!('wedding' in rsvp.byEvent) || isValidEventRsvpEntry(rsvp.byEvent['wedding'], false)) &&
-        (!('boubhat' in rsvp.byEvent) || isValidEventRsvpEntry(rsvp.byEvent['boubhat'], false)) &&
-        (!('reception' in rsvp.byEvent) || isValidEventRsvpEntry(rsvp.byEvent['reception'], false)) &&
+        (!('mehendi-cocktail' in rsvp.byEvent) ||
+          isValidMehendiRsvpEntry(rsvp.byEvent['mehendi-cocktail']) ||
+          isValidLegacySingleGuestMehendiEntry(rsvp.byEvent['mehendi-cocktail']) ||
+          isValidLegacyEventRsvpEntry(rsvp.byEvent['mehendi-cocktail'], true)) &&
+        (!('aiburobhat' in rsvp.byEvent) || isValidLegacyEventRsvpEntry(rsvp.byEvent['aiburobhat'], false)) &&
+        (!('haldi' in rsvp.byEvent) || isValidLegacyEventRsvpEntry(rsvp.byEvent['haldi'], false)) &&
+        (!('wedding' in rsvp.byEvent) || isValidLegacyEventRsvpEntry(rsvp.byEvent['wedding'], false)) &&
+        (!('boubhat' in rsvp.byEvent) || isValidLegacyEventRsvpEntry(rsvp.byEvent['boubhat'], false)) &&
+        (!('reception' in rsvp.byEvent) || isValidLegacyEventRsvpEntry(rsvp.byEvent['reception'], false)) &&
         rsvp.respondedAt is timestamp
       );
     }
 
+    // --- Generic Invite Multi-Guest Named Mehendi/Cocktail RSVP Entry ---
+    function isValidGenericRsvpEntry(entry) {
+      return entry is map &&
+        entry.size() == 6 &&
+        entry.keys().hasOnly([
+          'id', 'guestName', 'attending', 'headcount', 'guests', 'respondedAtMs'
+        ]) &&
+        entry.id is string && isValidId(entry.id) &&
+        entry.guestName is string &&
+        entry.guestName.size() >= 1 &&
+        entry.guestName.size() <= 120 &&
+        entry.respondedAtMs is number &&
+        entry.respondedAtMs > 0 &&
+        (
+          (
+            entry.attending == 'coming' &&
+            isValidGuestPreferenceList(entry.guests, entry.headcount)
+          ) || (
+            entry.attending == 'not_coming' &&
+            entry.headcount == null &&
+            entry.guests is list &&
+            entry.guests.size() == 0
+          )
+        );
+    }
+
+    function isValidLegacyGenericRsvpEntry(entry) {
+      return entry is map &&
+        entry.size() == 7 &&
+        entry.keys().hasOnly([
+          'id', 'guestName', 'attending',
+          'foodPreference', 'alcoholPreference', 'alcoholChoice',
+          'respondedAtMs'
+        ]) &&
+        entry.id is string && isValidId(entry.id) &&
+        entry.guestName is string &&
+        entry.guestName.size() >= 1 &&
+        entry.guestName.size() <= 120 &&
+        entry.respondedAtMs is number &&
+        entry.respondedAtMs > 0;
+    }
+
+    function isValidGenericRsvpList(entries) {
+      return entries is list &&
+        entries.size() >= 0 &&
+        entries.size() <= 200 &&
+        (
+          entries.size() == 0 || (
+            isValidGenericRsvpEntry(entries[0]) &&
+            (entries.size() == 1 || isValidGenericRsvpEntry(entries[entries.size() - 1]))
+          )
+        );
+    }
+
+    function isValidLegacyGenericRsvpList(entries) {
+      return entries is list &&
+        entries.size() >= 0 &&
+        entries.size() <= 200 &&
+        (
+          entries.size() == 0 || (
+            (isValidGenericRsvpEntry(entries[0]) || isValidLegacyGenericRsvpEntry(entries[0])) &&
+            (entries.size() == 1 || isValidGenericRsvpEntry(entries[entries.size() - 1]) || isValidLegacyGenericRsvpEntry(entries[entries.size() - 1]))
+          )
+        );
+    }
+
+    function isValidGenericRsvpUpdate() {
+      return ('isGeneric' in existing()) &&
+        existing().isGeneric == true &&
+        'mehendi-cocktail' in existing().eventIds &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['rsvps', 'updatedAt']) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['rsvps', 'genericRsvps', 'updatedAt']) &&
+            'genericRsvps' in incoming() &&
+            incoming().genericRsvps is list &&
+            incoming().genericRsvps.size() == 0
+          )
+        ) &&
+        'rsvps' in incoming() &&
+        incoming().rsvps is list &&
+        isValidGenericRsvpList(incoming().rsvps) &&
+        (
+          // Append first named submission (guest form via arrayUnion)
+          (
+            (!('rsvps' in existing()) || existing().rsvps == null || existing().rsvps.size() == 0) &&
+            incoming().rsvps.size() == 1
+          ) || (
+            // Append subsequent named submission (guest form via arrayUnion)
+            'rsvps' in existing() &&
+            existing().rsvps is list &&
+            existing().rsvps.size() >= 1 &&
+            incoming().rsvps.size() == existing().rsvps.size() + 1 &&
+            incoming().rsvps[0] == existing().rsvps[0]
+          ) || (
+            // Studio host edits, migrates legacy entries, or removes an entry in Check RSVP
+            incoming().rsvps.size() <= 200
+          )
+        );
+    }
+
     // --- Validation Blueprint ---
-    function isValidInvitation(data, slug) {
+    function isValidInvitationCore(data, slug) {
       return data.keys().hasAll([
           'slug', 'side', 'guestNames', 'withFamily', 'displayGuestName',
           'eventIds', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
           'slug', 'side', 'guestNames', 'withFamily', 'displayGuestName',
-          'eventIds', 'createdBy', 'createdAt', 'updatedAt', 'rsvp', 'isGeneric'
+          'eventIds', 'createdBy', 'createdAt', 'updatedAt',
+          'rsvp', 'isGeneric', 'nickname', 'rsvps', 'genericRsvps'
         ]) &&
         data.slug is string && data.slug == slug && isValidSlug(data.slug) &&
         data.side is string && data.side.size() >= 1 && data.side.size() <= 20 && data.side in ['bride', 'groom'] &&
@@ -91,8 +289,27 @@ service cloud.firestore {
         data.createdBy is string && isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
-        (!('rsvp' in data) || isValidRsvp(data.rsvp)) &&
-        (!('isGeneric' in data) || data.isGeneric is bool);
+        (!('isGeneric' in data) || data.isGeneric is bool) &&
+        (!('nickname' in data) || (
+          'isGeneric' in data &&
+          data.isGeneric == true &&
+          isValidGenericNickname(data.nickname)
+        ));
+    }
+
+    function isValidInvitation(data, slug) {
+      return isValidInvitationCore(data, slug) &&
+        (!('rsvp' in data) || isValidStoredRsvp(data.rsvp)) &&
+        (!('rsvps' in data) || (
+          'isGeneric' in data &&
+          data.isGeneric == true &&
+          isValidGenericRsvpList(data.rsvps)
+        )) &&
+        (!('genericRsvps' in data) || (
+          'isGeneric' in data &&
+          data.isGeneric == true &&
+          isValidLegacyGenericRsvpList(data.genericRsvps)
+        ));
     }
 
     function isGenericImmutable() {
@@ -109,26 +326,34 @@ service cloud.firestore {
         incoming().createdBy == 'studio-host' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        (!('rsvp' in incoming()) || incoming().rsvp == null);
+        (!('rsvp' in incoming()) || incoming().rsvp == null) &&
+        (!('rsvps' in incoming()) || incoming().rsvps.size() == 0) &&
+        (!('genericRsvps' in incoming()) || incoming().genericRsvps.size() == 0);
       allow update: if isValidSlug(slug) &&
-        isValidInvitation(incoming(), slug) &&
         incoming().slug == existing().slug &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         isGenericImmutable() &&
         incoming().updatedAt == request.time &&
         (
-          // Action 1: Host edits personalized invitation details (guest names, side, events)
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'updatedAt'
-          ]) ||
-          // Action 2: Guest or host submits/updates/clears per-event RSVP responses on personalized invites only
+          // Action 1: Host edits invitation details (guest names, side, events, or generic TMP_ nickname)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'nickname', 'updatedAt'
+            ]) &&
+            isValidInvitationCore(incoming(), slug)
+          ) ||
+          // Action 2: Personalized guest or host submits/updates/clears per-guest Mehendi/Cocktail RSVP
           (
             (!('isGeneric' in existing()) || existing().isGeneric == false) &&
+            'mehendi-cocktail' in existing().eventIds &&
             incoming().diff(existing()).affectedKeys().hasOnly(['rsvp', 'updatedAt']) &&
             'rsvp' in incoming() &&
+            isValidStrictMehendiRsvp(incoming().rsvp) &&
             (incoming().rsvp == null || incoming().rsvp.respondedAt == request.time)
-          )
+          ) ||
+          // Action 3: Generic invite guest submits named multi-guest Mehendi/Cocktail RSVP (or host edits/removes entry)
+          isValidGenericRsvpUpdate()
         );
       allow delete: if isValidSlug(slug);
     }

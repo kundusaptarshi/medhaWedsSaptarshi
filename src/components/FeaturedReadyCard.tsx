@@ -3,18 +3,16 @@ import { Check, Copy, ExternalLink, Printer, Share2 } from 'lucide-react';
 import type { InvitationRecord, WeddingEvent } from '../types';
 import {
   buildInvitationUrl,
-  buildWhatsAppMessage,
   buildWhatsAppShareUrl,
+  formatGenericNicknameDisplay,
   formatSideLabel,
   resolveInvitedEvents,
 } from '../utils/invitationLogic';
 import {
   downloadFile,
+  generateGenericPrintCardPngDataUrl,
   generatePrintCardPngDataUrl,
   generateQrPngDataUrl,
-  prepareQrForDesktopWhatsApp,
-  sharePrintQrViaNativeSheet,
-  supportsNativeFileShare,
 } from '../utils/qrGenerator';
 import { AlpanaMandala } from './AlpanaOrnaments';
 
@@ -34,12 +32,14 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
   const [qrPreviewUrl, setQrPreviewUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const [sharingWhatsApp, setSharingWhatsApp] = useState(false);
 
+  const isGeneric = Boolean(invitation.isGeneric);
+  const studioTitle = isGeneric
+    ? formatGenericNicknameDisplay(invitation)
+    : invitation.displayGuestName;
   const fullUrl = buildInvitationUrl(invitation.slug);
   const invitedEvents = resolveInvitedEvents(invitation.eventIds, events);
-  const whatsappMessage = buildWhatsAppMessage(invitation.displayGuestName, fullUrl);
-  const whatsappUrl = buildWhatsAppShareUrl(invitation.displayGuestName, fullUrl);
+  const whatsappUrl = buildWhatsAppShareUrl(studioTitle, fullUrl);
 
   useEffect(() => {
     let active = true;
@@ -73,71 +73,19 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
   const handleDownloadPrintQrPng = async () => {
     setDownloading(true);
     try {
-      const dataUrl = await generatePrintCardPngDataUrl(
-        fullUrl,
-        invitation.displayGuestName
-      );
+      const dataUrl = isGeneric
+        ? await generateGenericPrintCardPngDataUrl(fullUrl)
+        : await generatePrintCardPngDataUrl(fullUrl, invitation.displayGuestName);
       downloadFile(dataUrl, `${invitation.slug}-print-qr.png`);
     } finally {
       setDownloading(false);
     }
   };
 
-  const handleShareOnWhatsApp = async (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (supportsNativeFileShare()) {
-      e.preventDefault();
-      setSharingWhatsApp(true);
-      try {
-        const result = await sharePrintQrViaNativeSheet({
-          url: fullUrl,
-          slug: invitation.slug,
-          displayGuestName: invitation.displayGuestName,
-          message: whatsappMessage,
-        });
-        if (result === 'shared') {
-          onNotify?.('Shared invitation link and QR code.');
-          return;
-        }
-        if (result === 'cancelled') {
-          return;
-        }
-      } finally {
-        setSharingWhatsApp(false);
-      }
-      // Fallback to WhatsApp contact picker link if native share rejected files
-      const link = document.createElement('a');
-      link.href = whatsappUrl;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    }
-
-    // Desktop / non-file-share path: let the anchor open WhatsApp contacts screen immediately
-    // and prepare the QR PNG (clipboard copy or PNG download) so it can be attached right away.
-    prepareQrForDesktopWhatsApp({
-      url: fullUrl,
-      slug: invitation.slug,
-      displayGuestName: invitation.displayGuestName,
-    })
-      .then((outcome) => {
-        if (outcome === 'copied') {
-          onNotify?.(
-            'WhatsApp opened with link — QR image copied to clipboard (paste with Ctrl/Cmd+V).'
-          );
-        } else {
-          onNotify?.('WhatsApp opened with link — QR PNG downloaded to attach.');
-        }
-      })
-      .catch(() => {
-        onNotify?.('WhatsApp opened with invitation link.');
-      });
-  };
-
   return (
     <section
       aria-label="Active invitation ready"
+      data-testid="featured-ready-card"
       className="relative overflow-hidden rounded-2xl bg-[#4D0A14] text-[#FAF5EC] p-6 sm:p-8"
     >
       <AlpanaMandala className="pointer-events-none absolute -right-14 -top-14 w-64 h-64 text-[#DFBE7B]/18 animate-chakra-ccw" />
@@ -146,12 +94,12 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
         {/* Kicker */}
         <p className="inline-flex items-center gap-1.5 text-[11px] font-medium tracking-[0.2em] uppercase text-[#DFBE7B]">
           <Check className="w-3.5 h-3.5" aria-hidden="true" />
-          Invitation Ready
+          {isGeneric ? 'Generic Invitation Ready' : 'Invitation Ready'}
         </p>
 
-        {/* Guest Name in Italic Editorial Serif */}
+        {/* Guest Name or Internal Tracking Nickname */}
         <h3 className="mt-2 font-editorial italic text-3xl sm:text-4xl font-normal text-[#FAF5EC] leading-tight">
-          {invitation.displayGuestName}
+          {studioTitle}
         </h3>
 
         {/* Clean Unboxed Side + Invited Events Metadata */}
@@ -159,6 +107,12 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
           <span className="font-semibold text-[#DFBE7B]">
             {formatSideLabel(invitation.side)}
           </span>
+          {isGeneric && (
+            <>
+              {'  ·  '}
+              <span className="text-[#EAD29F]">Generic Invite</span>
+            </>
+          )}
           {invitedEvents.length > 0 && (
             <>
               {'  ·  '}
@@ -167,9 +121,11 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
           )}
         </p>
 
-        {/* Personal Link Box */}
+        {/* Invitation Link Box */}
         <div className="mt-6">
-          <p className="text-xs text-[#EAD29F]/75 mb-2">Personal link</p>
+          <p className="text-xs text-[#EAD29F]/75 mb-2">
+            {isGeneric ? 'Generic invitation link' : 'Personal link'}
+          </p>
           <div className="rounded-lg border border-[#DFBE7B]/30 bg-[#3A070E]/70 px-3.5 py-2.5 font-mono text-xs text-[#FAF5EC] break-all select-all">
             {fullUrl}
           </div>
@@ -199,11 +155,12 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
             href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={handleShareOnWhatsApp}
+            data-testid="featured-whatsapp-share"
+            onClick={() => onNotify?.('WhatsApp opened with invitation link.')}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFBE7B]/35 px-3.5 py-2 text-xs font-medium text-[#FAF5EC] hover:bg-[#63111D] transition-colors whitespace-nowrap"
           >
             <Share2 className="w-3.5 h-3.5 text-[#DFBE7B]" aria-hidden="true" />
-            {sharingWhatsApp ? 'Preparing WhatsApp…' : 'Share on WhatsApp'}
+            Share on WhatsApp
           </a>
 
           <a
@@ -234,21 +191,23 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
             {qrPreviewUrl ? (
               <img
                 src={qrPreviewUrl}
-                alt={`Static QR code for ${invitation.displayGuestName}`}
+                alt={`Static QR code for ${studioTitle}`}
                 className="w-full aspect-square object-contain"
               />
             ) : (
               <div className="w-full aspect-square bg-[#F2E9DA] animate-pulse rounded" />
             )}
             <p className="mt-2 font-editorial text-sm font-semibold text-[#4D0A14] leading-snug break-words">
-              {invitation.displayGuestName}
+              {isGeneric ? 'Generic Invite' : invitation.displayGuestName}
             </p>
           </div>
 
           {/* Single Print QR (PNG) Option */}
           <div className="space-y-3 flex-1">
             <p className="text-xs text-[#EAD29F]/85 leading-relaxed max-w-sm">
-              Permanent static QR code — never expires, unlimited scans, directly encodes this guest’s invitation URL with their name underneath for printing.
+              {isGeneric
+                ? 'Permanent nameless static QR code — never expires, unlimited scans, directly encodes this generic invitation URL without exposing the internal tracking nickname.'
+                : 'Permanent static QR code — never expires, unlimited scans, directly encodes this guest’s invitation URL with their name underneath for printing.'}
             </p>
             <button
               type="button"

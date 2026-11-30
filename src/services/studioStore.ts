@@ -1,4 +1,5 @@
 import {
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -15,6 +16,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   EventRsvpEntry,
+  GenericMehendiRsvpEntry,
   GuestSide,
   InvitationRecord,
   InvitationRsvp,
@@ -22,10 +24,18 @@ import type {
 } from '../types';
 import {
   BLUEPRINT_LIMITS,
+  formatGenericNickname,
   formatGuestDisplayName,
+  generateGenericRsvpId,
   generateUniqueSlug,
+  getGenericInvitationRsvps,
+  getGenericTrackingLabel,
   getInvitationSortTimestamp,
+  MEHENDI_EVENT_ID,
+  normalizeGenericRsvpEntry,
+  normalizeGenericRsvps,
   normalizeGuestNames,
+  normalizeMehendiRsvpEntry,
   normalizeRsvpByEvent,
   resolveInvitedEvents,
 } from '../utils/invitationLogic';
@@ -57,6 +67,64 @@ function parseFirestoreRsvp(raw: unknown): InvitationRsvp | null {
   };
 }
 
+function mapDocToInvitation(
+  slugFallback: string,
+  data: Record<string, unknown>
+): InvitationRecord {
+  const isGeneric = Boolean(data.isGeneric);
+  const slug = String(data.slug ?? slugFallback);
+  const guestNames = Array.isArray(data.guestNames)
+    ? data.guestNames.map((n: unknown) => String(n))
+    : [];
+  const withFamily = Boolean(data.withFamily);
+  const side: GuestSide = data.side === 'groom' ? 'groom' : 'bride';
+  const eventIds = Array.isArray(data.eventIds)
+    ? data.eventIds.map((e: unknown) => String(e))
+    : [];
+
+  const rawNickname =
+    typeof data.nickname === 'string' && data.nickname.trim().length > 0
+      ? data.nickname.trim()
+      : undefined;
+
+  const rawDisplayGuestName = String(
+    data.displayGuestName ?? formatGuestDisplayName(guestNames, withFamily)
+  );
+
+  const nickname = isGeneric
+    ? rawNickname ??
+      getGenericTrackingLabel({
+        nickname: rawNickname,
+        displayGuestName: rawDisplayGuestName,
+        slug,
+      })
+    : undefined;
+
+  const mergedGenericRsvps = isGeneric
+    ? getGenericInvitationRsvps({
+        rsvps: normalizeGenericRsvps(data.rsvps),
+        genericRsvps: normalizeGenericRsvps(data.genericRsvps),
+      })
+    : [];
+
+  return {
+    slug,
+    isGeneric,
+    nickname,
+    side,
+    guestNames,
+    withFamily,
+    displayGuestName: isGeneric && nickname ? nickname : rawDisplayGuestName,
+    eventIds,
+    rsvp: parseFirestoreRsvp(data.rsvp),
+    rsvps: mergedGenericRsvps,
+    genericRsvps: isGeneric ? normalizeGenericRsvps(data.genericRsvps) : [],
+    createdBy: String(data.createdBy ?? STUDIO_AUTHOR_ID),
+    createdAtMs: toMillis(data.createdAt),
+    updatedAtMs: toMillis(data.updatedAt),
+  };
+}
+
 export function subscribeInvitations(
   onData: (invitations: InvitationRecord[]) => void,
   onError?: (err: Error) => void
@@ -65,34 +133,9 @@ export function subscribeInvitations(
   return onSnapshot(
     query(collection(db, path), where('createdBy', '==', STUDIO_AUTHOR_ID)),
     (snapshot) => {
-      const items: InvitationRecord[] = snapshot.docs
-        .filter((d) => !Boolean(d.data().isGeneric))
-        .map((d) => {
-          const data = d.data();
-          const guestNames = Array.isArray(data.guestNames)
-            ? data.guestNames.map((n: unknown) => String(n))
-            : [];
-          const withFamily = Boolean(data.withFamily);
-          const side: GuestSide = data.side === 'groom' ? 'groom' : 'bride';
-          const eventIds = Array.isArray(data.eventIds)
-            ? data.eventIds.map((e: unknown) => String(e))
-            : [];
-          return {
-            slug: String(data.slug ?? d.id),
-            isGeneric: false,
-            side,
-            guestNames,
-            withFamily,
-            displayGuestName: String(
-              data.displayGuestName ?? formatGuestDisplayName(guestNames, withFamily)
-            ),
-            eventIds,
-            rsvp: parseFirestoreRsvp(data.rsvp),
-            createdBy: String(data.createdBy ?? STUDIO_AUTHOR_ID),
-            createdAtMs: toMillis(data.createdAt),
-            updatedAtMs: toMillis(data.updatedAt),
-          };
-        });
+      const items: InvitationRecord[] = snapshot.docs.map((d) =>
+        mapDocToInvitation(d.id, d.data() as Record<string, unknown>)
+      );
       items.sort((a, b) => {
         const diff = getInvitationSortTimestamp(b) - getInvitationSortTimestamp(a);
         return diff !== 0 ? diff : b.createdAtMs - a.createdAtMs;
@@ -129,7 +172,6 @@ export async function createInvitation(
     BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS
   );
 
-  // Double-check against Firestore to guarantee we never overwrite an existing invitation
   const used = new Set(existingSlugs);
   let slug = generateUniqueSlug(guestNames, used, withFamily);
   let guard = 0;
@@ -158,12 +200,15 @@ export async function createInvitation(
     const now = Date.now();
     return {
       slug,
+      isGeneric: false,
       side,
       guestNames,
       withFamily,
       displayGuestName,
       eventIds,
       rsvp: null,
+      rsvps: [],
+      genericRsvps: [],
       createdBy: STUDIO_AUTHOR_ID,
       createdAtMs: now,
       updatedAtMs: now,
@@ -174,28 +219,37 @@ export async function createInvitation(
 }
 
 /**
- * Persists a nameless generic invitation in Firestore under a unique DB guestCode
- * so its link & WhatsApp share URL is cleanly /invite/<guestCode>
- * with no query parameters exposing event IDs or side.
+ * Persists a generic invitation in Firestore with an internal Studio tracking identifier
+ * formatted as `TMP_<nickname>`, while keeping the public URL clean (`/invite/<8-digit-code>`)
+ * and never exposing the nickname to visitors.
  */
 export async function createGenericInvitation(
   side: GuestSide,
+  rawNickname: string,
   selectedEventIds: string[],
   existingSlugs: string[]
 ): Promise<InvitationRecord> {
+  const nickname = formatGenericNickname(rawNickname).slice(
+    0,
+    BLUEPRINT_LIMITS.NICKNAME_MAX
+  );
+  if (!nickname) {
+    throw new Error('A tracking nickname is required for generic invitations.');
+  }
+
   const eventIds = Array.from(new Set(selectedEventIds.filter(Boolean))).slice(
     0,
     BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS
   );
 
   const used = new Set(existingSlugs);
-  let slug = generateUniqueSlug(['Our Dear Guest'], used, false);
+  let slug = generateUniqueSlug([nickname], used, false);
   let guard = 0;
   while (guard < 10) {
     const existingDoc = await getDoc(doc(db, 'invitations', slug));
     if (!existingDoc.exists()) break;
     used.add(slug);
-    slug = generateUniqueSlug(['Our Dear Guest'], used, false);
+    slug = generateUniqueSlug([nickname], used, false);
     guard += 1;
   }
 
@@ -204,12 +258,14 @@ export async function createGenericInvitation(
     await setDoc(doc(db, 'invitations', slug), {
       slug,
       isGeneric: true,
+      nickname,
       side,
-      guestNames: ['Our Dear Guest'],
+      guestNames: [nickname],
       withFamily: false,
-      displayGuestName: 'Our Dear Guest',
+      displayGuestName: nickname,
       eventIds,
       rsvp: null,
+      rsvps: [],
       createdBy: STUDIO_AUTHOR_ID,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -218,12 +274,15 @@ export async function createGenericInvitation(
     return {
       slug,
       isGeneric: true,
+      nickname,
       side,
-      guestNames: ['Our Dear Guest'],
+      guestNames: [nickname],
       withFamily: false,
-      displayGuestName: 'Our Dear Guest',
+      displayGuestName: nickname,
       eventIds,
       rsvp: null,
+      rsvps: [],
+      genericRsvps: [],
       createdBy: STUDIO_AUTHOR_ID,
       createdAtMs: now,
       updatedAtMs: now,
@@ -268,30 +327,56 @@ export async function updateInvitation(
   }
 }
 
+export async function updateGenericInvitation(
+  slug: string,
+  side: GuestSide,
+  rawNickname: string,
+  selectedEventIds: string[]
+): Promise<void> {
+  const nickname = formatGenericNickname(rawNickname).slice(
+    0,
+    BLUEPRINT_LIMITS.NICKNAME_MAX
+  );
+  if (!nickname) {
+    throw new Error('A tracking nickname is required for generic invitations.');
+  }
+
+  const eventIds = Array.from(new Set(selectedEventIds.filter(Boolean))).slice(
+    0,
+    BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS
+  );
+
+  const path = `invitations/${slug}`;
+  try {
+    await updateDoc(doc(db, 'invitations', slug), {
+      side,
+      nickname,
+      guestNames: [nickname],
+      withFamily: false,
+      displayGuestName: nickname,
+      eventIds,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 /**
- * Records, updates, or clears per-event RSVP responses on an invitation document.
- * Strictly normalizes every event entry for Firestore isValidEventRsvpEntry rules.
- * When byEvent is empty (all events cleared), saves rsvp: null.
+ * Records, updates, or clears a personalized guest's per-guest Mehendi/Cocktail RSVP response
+ * directly inside the invitation document (no standalone RSVP collection).
  */
 export async function submitInvitationRsvp(
   slug: string,
-  rawByEvent: Record<string, EventRsvpEntry>
+  rawEntry: EventRsvpEntry | null
 ): Promise<InvitationRsvp | null> {
-  const sanitizedByEvent = normalizeRsvpByEvent(rawByEvent);
-  const hasAnyResponse = Object.keys(sanitizedByEvent).length > 0;
-  const rsvpPayload = hasAnyResponse
+  const sanitized = rawEntry ? normalizeMehendiRsvpEntry(rawEntry) : null;
+  const rsvpPayload = sanitized
     ? {
-        byEvent: sanitizedByEvent,
+        byEvent: { [MEHENDI_EVENT_ID]: sanitized },
         respondedAt: serverTimestamp(),
       }
     : null;
-
-  console.log(
-    `[RSVP Submit] Normalized rsvp payload for invitations/${slug}:`,
-    hasAnyResponse
-      ? { byEvent: sanitizedByEvent, respondedAt: 'serverTimestamp()' }
-      : null
-  );
 
   const path = `invitations/${slug}`;
   try {
@@ -300,12 +385,71 @@ export async function submitInvitationRsvp(
       updatedAt: serverTimestamp(),
     });
 
-    if (!hasAnyResponse) return null;
+    if (!sanitized) return null;
 
     return {
-      byEvent: sanitizedByEvent,
+      byEvent: { [MEHENDI_EVENT_ID]: sanitized },
       respondedAtMs: Date.now(),
     };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Appends a named multi-guest Mehendi/Cocktail RSVP submission onto a generic
+ * invitation document's `rsvps` array using atomic arrayUnion.
+ */
+export async function submitGenericInvitationRsvp(
+  slug: string,
+  guestName: string,
+  rawEntry: EventRsvpEntry
+): Promise<GenericMehendiRsvpEntry> {
+  const normalized = normalizeGenericRsvpEntry({
+    id: generateGenericRsvpId(),
+    guestName,
+    ...rawEntry,
+    respondedAtMs: Math.floor(Date.now()),
+  });
+
+  if (!normalized) {
+    throw new Error('Invalid Mehendi/Cocktail RSVP submission.');
+  }
+
+  const path = `invitations/${slug}`;
+  try {
+    await updateDoc(doc(db, 'invitations', slug), {
+      rsvps: arrayUnion(normalized),
+      updatedAt: serverTimestamp(),
+    });
+    return normalized;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Updates or removes named multi-guest Mehendi/Cocktail RSVP entries stored on a generic
+ * invitation document's `rsvps` array (used from Studio Check RSVP).
+ * Also clears legacy `genericRsvps` if present so edited/deleted legacy rows never reappear.
+ */
+export async function updateGenericInvitationRsvps(
+  slug: string,
+  nextEntries: GenericMehendiRsvpEntry[],
+  hasLegacyGenericRsvps = false
+): Promise<GenericMehendiRsvpEntry[]> {
+  const sanitized = normalizeGenericRsvps(nextEntries);
+  const path = `invitations/${slug}`;
+  try {
+    const payload: Record<string, unknown> = {
+      rsvps: sanitized,
+      updatedAt: serverTimestamp(),
+    };
+    if (hasLegacyGenericRsvps) {
+      payload.genericRsvps = [];
+    }
+    await updateDoc(doc(db, 'invitations', slug), payload);
+    return sanitized;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -332,33 +476,9 @@ export async function fetchPublicInvitationWithEvents(slug: string): Promise<{
     const invSnap = await getDoc(doc(db, 'invitations', slug));
     if (!invSnap.exists()) return null;
 
-    const data = invSnap.data();
-    const guestNames = Array.isArray(data.guestNames)
-      ? data.guestNames.map((n: unknown) => String(n))
-      : [];
-    const withFamily = Boolean(data.withFamily);
-    const side: GuestSide = data.side === 'groom' ? 'groom' : 'bride';
-    const eventIds = Array.isArray(data.eventIds)
-      ? data.eventIds.map((e: unknown) => String(e))
-      : [];
-
-    const invitation: InvitationRecord = {
-      slug: String(data.slug ?? slug),
-      isGeneric: Boolean(data.isGeneric),
-      side,
-      guestNames,
-      withFamily,
-      displayGuestName: String(
-        data.displayGuestName ?? formatGuestDisplayName(guestNames, withFamily)
-      ),
-      eventIds,
-      rsvp: parseFirestoreRsvp(data.rsvp),
-      createdBy: String(data.createdBy ?? STUDIO_AUTHOR_ID),
-      createdAtMs: toMillis(data.createdAt),
-      updatedAtMs: toMillis(data.updatedAt),
-    };
-
-    const events = resolveInvitedEvents(eventIds);
+    const data = invSnap.data() as Record<string, unknown>;
+    const invitation = mapDocToInvitation(slug, data);
+    const events = resolveInvitedEvents(invitation.eventIds);
     return { invitation, events };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, invPath);

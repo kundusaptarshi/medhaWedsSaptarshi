@@ -13,22 +13,21 @@ import {
 } from 'lucide-react';
 import type { GuestSide, InvitationRecord, WeddingEvent } from '../types';
 import { BulkDownloadQrModal } from './BulkDownloadQrModal';
+import { QrPreviewModal } from './QrPreviewModal';
 import {
   buildBrandedDisplayPath,
   buildInvitationUrl,
-  buildWhatsAppMessage,
   buildWhatsAppShareUrl,
+  formatGenericNicknameDisplay,
   formatSideLabel,
   formatTimestamp,
   resolveInvitedEvents,
 } from '../utils/invitationLogic';
 import {
   downloadFile,
+  generateGenericPrintCardPngDataUrl,
   generatePrintCardPngDataUrl,
   generateQrPngDataUrl,
-  prepareQrForDesktopWhatsApp,
-  sharePrintQrViaNativeSheet,
-  supportsNativeFileShare,
 } from '../utils/qrGenerator';
 import {
   DEFAULT_INVITE_LINKS_CSV_FILENAME,
@@ -42,6 +41,7 @@ interface InvitationCardItemProps {
   isEditing: boolean;
   onEdit: (inv: InvitationRecord) => void;
   onRequestDelete: (inv: InvitationRecord) => void;
+  onOpenQrModal: (inv: InvitationRecord) => void;
   onPreviewInvite?: (urlOrPath: string) => void;
   onNotify?: (message: string) => void;
 }
@@ -53,17 +53,21 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
   isEditing,
   onEdit,
   onRequestDelete,
+  onOpenQrModal,
   onPreviewInvite,
   onNotify,
 }) => {
   const [qrThumb, setQrThumb] = useState<string>('');
   const [copied, setCopied] = useState(false);
-  const [sharingWhatsApp, setSharingWhatsApp] = useState(false);
+
+  const isGeneric = Boolean(invitation.isGeneric);
+  const studioLabel = isGeneric
+    ? formatGenericNicknameDisplay(invitation)
+    : invitation.displayGuestName;
   const fullUrl = buildInvitationUrl(invitation.slug);
   const displayPath = buildBrandedDisplayPath(invitation.slug);
   const invitedEvents = resolveInvitedEvents(invitation.eventIds, events);
-  const whatsappMessage = buildWhatsAppMessage(invitation.displayGuestName, fullUrl);
-  const whatsappUrl = buildWhatsAppShareUrl(invitation.displayGuestName, fullUrl);
+  const whatsappUrl = buildWhatsAppShareUrl(studioLabel, fullUrl);
 
   useEffect(() => {
     let active = true;
@@ -95,64 +99,16 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
   };
 
   const handleDownloadPrintQrPng = async () => {
-    const dataUrl = await generatePrintCardPngDataUrl(
-      fullUrl,
-      invitation.displayGuestName
-    );
+    const dataUrl = isGeneric
+      ? await generateGenericPrintCardPngDataUrl(fullUrl)
+      : await generatePrintCardPngDataUrl(fullUrl, invitation.displayGuestName);
     downloadFile(dataUrl, `${invitation.slug}-print-qr.png`);
-  };
-
-  const handleShareOnWhatsApp = async (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (supportsNativeFileShare()) {
-      e.preventDefault();
-      setSharingWhatsApp(true);
-      try {
-        const result = await sharePrintQrViaNativeSheet({
-          url: fullUrl,
-          slug: invitation.slug,
-          displayGuestName: invitation.displayGuestName,
-          message: whatsappMessage,
-        });
-        if (result === 'shared') {
-          onNotify?.('Shared invitation link and QR code.');
-          return;
-        }
-        if (result === 'cancelled') {
-          return;
-        }
-      } finally {
-        setSharingWhatsApp(false);
-      }
-      const link = document.createElement('a');
-      link.href = whatsappUrl;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    }
-
-    prepareQrForDesktopWhatsApp({
-      url: fullUrl,
-      slug: invitation.slug,
-      displayGuestName: invitation.displayGuestName,
-    })
-      .then((outcome) => {
-        if (outcome === 'copied') {
-          onNotify?.(
-            'WhatsApp opened with link — QR image copied to clipboard (paste with Ctrl/Cmd+V).'
-          );
-        } else {
-          onNotify?.('WhatsApp opened with link — QR PNG downloaded to attach.');
-        }
-      })
-      .catch(() => {
-        onNotify?.('WhatsApp opened with invitation link.');
-      });
   };
 
   return (
     <article
+      data-testid={`invitation-card-${invitation.slug}`}
+      data-generic={isGeneric ? 'true' : 'false'}
       className={`rounded-xl border p-4 sm:p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_8px_22px_rgba(180,136,56,0.12)] ${
         isEditing
           ? 'border-[#9E2A2B] bg-[#F9E8AE]'
@@ -164,9 +120,16 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
       <div className="flex flex-col sm:flex-row gap-4 justify-between">
         {/* Left Info Column */}
         <div className="min-w-0 flex-1">
-          <h4 className="font-editorial text-2xl font-medium text-[#231618] leading-snug">
-            {invitation.displayGuestName}
-          </h4>
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <h4 className="font-editorial text-2xl font-medium text-[#231618] leading-snug">
+              {studioLabel}
+            </h4>
+            {isGeneric && (
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#9E2A2B]">
+                · Generic
+              </span>
+            )}
+          </div>
 
           {/* Unboxed Metadata: Bride/Groom Side · Events */}
           <p className="mt-1 text-xs text-[#7F1924] font-medium">
@@ -197,7 +160,7 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
             <button
               type="button"
               onClick={handleCopy}
-              aria-label={`Copy Link for ${invitation.displayGuestName}`}
+              aria-label={`Copy Link for ${studioLabel}`}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#4D0A14] px-3 py-1.5 text-xs font-medium text-[#FAF5EC] hover:bg-[#63111D] transition-colors cursor-pointer whitespace-nowrap"
             >
               {copied ? (
@@ -217,12 +180,13 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={handleShareOnWhatsApp}
-              aria-label={`Share on WhatsApp for ${invitation.displayGuestName}`}
+              onClick={() => onNotify?.('WhatsApp opened with invitation link.')}
+              aria-label={`Share on WhatsApp for ${studioLabel}`}
+              data-testid={`whatsapp-share-${invitation.slug}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6D194] bg-[#FFF9E2] px-2.5 py-1.5 text-xs font-medium text-[#231618] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] hover:text-[#7F1924] transition-colors whitespace-nowrap"
             >
               <Share2 className="w-3.5 h-3.5 text-[#7F1924]" aria-hidden="true" />
-              {sharingWhatsApp ? 'Preparing…' : 'Share on WhatsApp'}
+              Share on WhatsApp
             </a>
 
             <a
@@ -233,7 +197,7 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
                   onPreviewInvite(fullUrl);
                 }
               }}
-              aria-label={`Preview invitation for ${invitation.displayGuestName}`}
+              aria-label={`Preview invitation for ${studioLabel}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6D194] bg-[#FFF9E2] px-2.5 py-1.5 text-xs font-medium text-[#231618] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] hover:text-[#7F1924] transition-colors whitespace-nowrap"
             >
               <ExternalLink className="w-3.5 h-3.5 text-[#7F1924]" aria-hidden="true" />
@@ -243,7 +207,7 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
             <button
               type="button"
               onClick={handleDownloadPrintQrPng}
-              aria-label={`Print QR (PNG) for ${invitation.displayGuestName}`}
+              aria-label={`Print QR (PNG) for ${studioLabel}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6D194] bg-[#FFF9E2] px-2.5 py-1.5 text-xs font-medium text-[#231618] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] hover:text-[#7F1924] transition-colors cursor-pointer whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5 text-[#7F1924]" aria-hidden="true" />
@@ -256,7 +220,7 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
             <button
               type="button"
               onClick={() => onEdit(invitation)}
-              aria-label={`Edit invitation for ${invitation.displayGuestName}`}
+              aria-label={`Edit invitation for ${studioLabel}`}
               className="inline-flex items-center gap-1 font-medium text-[#6B5457] hover:text-[#4D0A14] transition-colors cursor-pointer whitespace-nowrap"
             >
               <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -266,7 +230,7 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
             <button
               type="button"
               onClick={() => onRequestDelete(invitation)}
-              aria-label={`Delete invitation for ${invitation.displayGuestName}`}
+              aria-label={`Delete invitation for ${studioLabel}`}
               className="inline-flex items-center gap-1 font-medium text-[#9E2A2B] hover:text-[#63111D] transition-colors cursor-pointer whitespace-nowrap"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -275,24 +239,28 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
           </div>
         </div>
 
-        {/* Non-clickable Compact Static QR Preview with Guest Name Underneath */}
-        <div
+        {/* Clickable Static QR Thumbnail — opens QR Code Dialog Modal */}
+        <button
+          type="button"
           data-testid="history-qr-card"
-          className="self-start sm:self-center shrink-0 w-24 rounded-lg border border-[#E6D194] bg-[#FFF9E2] p-2 text-center select-none"
+          onClick={() => onOpenQrModal(invitation)}
+          aria-label={`Open QR code modal for ${studioLabel}`}
+          title="Click to view larger QR code"
+          className="group self-start sm:self-center shrink-0 w-24 rounded-lg border border-[#E6D194] bg-[#FFF9E2] p-2 text-center cursor-pointer transition-all duration-150 hover:border-[#9E2A2B]/60 hover:bg-[#FAF0C8] hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9E2A2B]/40"
         >
           {qrThumb ? (
             <img
               src={qrThumb}
-              alt={`QR preview for ${invitation.displayGuestName}`}
-              className="w-full aspect-square object-contain pointer-events-none"
+              alt={`QR preview for ${studioLabel}`}
+              className="w-full aspect-square object-contain transition-transform duration-150 group-hover:scale-[1.03]"
             />
           ) : (
             <div className="w-full aspect-square bg-[#F2E9DA] rounded animate-pulse" />
           )}
           <span className="mt-1 block font-editorial text-[11px] font-semibold text-[#4D0A14] leading-tight line-clamp-2">
-            {invitation.displayGuestName}
+            {isGeneric ? 'Generic' : invitation.displayGuestName}
           </span>
-        </div>
+        </button>
       </div>
     </article>
   );
@@ -336,6 +304,7 @@ export const InvitationListPanel: React.FC<InvitationListPanelProps> = ({
   onNotify,
 }) => {
   const [bulkQrModalOpen, setBulkQrModalOpen] = useState(false);
+  const [qrModalTarget, setQrModalTarget] = useState<InvitationRecord | null>(null);
 
   const hasActiveFilters =
     Boolean(searchQuery) || eventFilterId !== 'all' || sideFilter !== 'all';
@@ -420,8 +389,8 @@ export const InvitationListPanel: React.FC<InvitationListPanelProps> = ({
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search guest name…"
-            aria-label="Search generated invitations by guest name"
+            placeholder="Search guest or nickname…"
+            aria-label="Search generated invitations by guest name or nickname"
             className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] pl-9 pr-3 py-2 text-sm text-[#231618] placeholder:text-[#9A8588] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15"
           />
         </div>
@@ -481,7 +450,7 @@ export const InvitationListPanel: React.FC<InvitationListPanelProps> = ({
             </p>
             <p className="mt-1.5 text-xs text-[#7A6265] max-w-sm mx-auto">
               {totalCount === 0
-                ? 'Select Bride or Groom side, enter guest names, and choose their celebrations on the left to generate your first invitation.'
+                ? 'Select Bride or Groom side, enter guest names (or create a Generic invite with a tracking nickname), and choose celebrations on the left.'
                 : 'Try clearing your search term or resetting the side and event filters.'}
             </p>
             {totalCount > 0 && hasActiveFilters && (
@@ -508,6 +477,7 @@ export const InvitationListPanel: React.FC<InvitationListPanelProps> = ({
               isEditing={editingSlug === inv.slug}
               onEdit={onEdit}
               onRequestDelete={onRequestDelete}
+              onOpenQrModal={(selected) => setQrModalTarget(selected)}
               onPreviewInvite={onPreviewInvite}
               onNotify={onNotify}
             />
@@ -515,7 +485,15 @@ export const InvitationListPanel: React.FC<InvitationListPanelProps> = ({
         )}
       </div>
 
-      {/* Bulk Download All QRs Dialog (only currently shown filtered/unfiltered invitations) */}
+      {/* Single Invitation QR Code Modal */}
+      <QrPreviewModal
+        invitation={qrModalTarget}
+        events={events}
+        onClose={() => setQrModalTarget(null)}
+        onNotify={onNotify}
+      />
+
+      {/* Bulk Download All QRs Dialog */}
       <BulkDownloadQrModal
         isOpen={bulkQrModalOpen}
         invitations={invitations}

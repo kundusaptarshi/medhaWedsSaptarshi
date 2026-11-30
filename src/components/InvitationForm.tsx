@@ -1,50 +1,26 @@
-import React, { useEffect, useState } from 'react';
-import {
-  Check,
-  Copy,
-  Download,
-  ExternalLink,
-  Plus,
-  Share2,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import React from 'react';
+import { Plus, Sparkles, X } from 'lucide-react';
 import type { GuestSide, WeddingEvent } from '../types';
 import {
-  buildGenericWhatsAppMessage,
-  buildGenericWhatsAppShareUrl,
+  BLUEPRINT_LIMITS,
+  formatGenericNickname,
   formatGuestDisplayName,
-  formatSideLabel,
-  resolveInvitedEvents,
+  GENERIC_NICKNAME_PREFIX,
 } from '../utils/invitationLogic';
-import {
-  downloadFile,
-  generateGenericPrintCardPngDataUrl,
-  generateQrPngDataUrl,
-  prepareQrForDesktopWhatsApp,
-  sharePrintQrViaNativeSheet,
-  supportsNativeFileShare,
-} from '../utils/qrGenerator';
-
-export interface GenericInvitationResult {
-  slug: string;
-  url: string;
-  side: GuestSide;
-  eventIds: string[];
-}
 
 interface InvitationFormProps {
   side: GuestSide;
   isGeneric: boolean;
+  genericNickname: string;
   guestNames: string[];
   withFamily: boolean;
   selectedEventIds: string[];
   events: WeddingEvent[];
   validationErrors: string[];
   isSubmitting: boolean;
-  genericResult: GenericInvitationResult | null;
   onSideChange: (side: GuestSide) => void;
   onGenericChange: (checked: boolean) => void;
+  onGenericNicknameChange: (value: string) => void;
   onGuestNameChange: (index: number, value: string) => void;
   onAddGuestName: () => void;
   onRemoveGuestName: (index: number) => void;
@@ -52,22 +28,21 @@ interface InvitationFormProps {
   onToggleEvent: (eventId: string) => void;
   onToggleSelectAll: () => void;
   onSubmit: (e: React.FormEvent) => void;
-  onPreviewInvite?: (urlOrPath: string) => void;
-  onNotify?: (message: string) => void;
 }
 
 export const InvitationForm: React.FC<InvitationFormProps> = ({
   side,
   isGeneric,
+  genericNickname,
   guestNames,
   withFamily,
   selectedEventIds,
   events,
   validationErrors,
   isSubmitting,
-  genericResult,
   onSideChange,
   onGenericChange,
+  onGenericNicknameChange,
   onGuestNameChange,
   onAddGuestName,
   onRemoveGuestName,
@@ -75,129 +50,15 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
   onToggleEvent,
   onToggleSelectAll,
   onSubmit,
-  onPreviewInvite,
-  onNotify,
 }) => {
-  const [genericQrPreview, setGenericQrPreview] = useState<string>('');
-  const [copiedGeneric, setCopiedGeneric] = useState(false);
-  const [downloadingGenericQr, setDownloadingGenericQr] = useState(false);
-  const [sharingGenericWhatsApp, setSharingGenericWhatsApp] = useState(false);
-
   const allSelected =
     events.length > 0 && events.every((ev) => selectedEventIds.includes(ev.id));
   const formattedPreview = !isGeneric
     ? formatGuestDisplayName(guestNames, withFamily)
     : '';
-
-  useEffect(() => {
-    if (!genericResult) {
-      setGenericQrPreview('');
-      return;
-    }
-    let active = true;
-    generateQrPngDataUrl(genericResult.url, 440)
-      .then((dataUrl) => {
-        if (active) setGenericQrPreview(dataUrl);
-      })
-      .catch(() => {
-        if (active) setGenericQrPreview('');
-      });
-    return () => {
-      active = false;
-    };
-  }, [genericResult]);
-
-  const handleCopyGenericLink = async () => {
-    if (!genericResult) return;
-    try {
-      await navigator.clipboard.writeText(genericResult.url);
-    } catch {
-      const el = document.createElement('textarea');
-      el.value = genericResult.url;
-      document.body.appendChild(el);
-      el.select();
-      document.execCommand('copy');
-      document.body.removeChild(el);
-    }
-    setCopiedGeneric(true);
-    setTimeout(() => setCopiedGeneric(false), 1800);
-  };
-
-  const handleDownloadGenericQr = async () => {
-    if (!genericResult) return;
-    setDownloadingGenericQr(true);
-    try {
-      const pngDataUrl = await generateGenericPrintCardPngDataUrl(genericResult.url);
-      downloadFile(pngDataUrl, 'MedhaWedsSaptarshi-generic-qr.png');
-    } finally {
-      setDownloadingGenericQr(false);
-    }
-  };
-
-  const genericWhatsAppMessage = genericResult
-    ? buildGenericWhatsAppMessage(genericResult.url)
+  const formattedTrackingNickname = isGeneric
+    ? formatGenericNickname(genericNickname)
     : '';
-  const genericWhatsAppUrl = genericResult
-    ? buildGenericWhatsAppShareUrl(genericResult.url)
-    : '';
-
-  const handleShareGenericOnWhatsApp = async (
-    e: React.MouseEvent<HTMLAnchorElement>
-  ) => {
-    if (!genericResult) return;
-
-    if (supportsNativeFileShare()) {
-      e.preventDefault();
-      setSharingGenericWhatsApp(true);
-      try {
-        const result = await sharePrintQrViaNativeSheet({
-          url: genericResult.url,
-          slug: genericResult.slug,
-          message: genericWhatsAppMessage,
-          isGeneric: true,
-        });
-        if (result === 'shared') {
-          onNotify?.('Shared generic invitation link and QR code.');
-          return;
-        }
-        if (result === 'cancelled') {
-          return;
-        }
-      } finally {
-        setSharingGenericWhatsApp(false);
-      }
-
-      const link = document.createElement('a');
-      link.href = genericWhatsAppUrl;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    }
-
-    prepareQrForDesktopWhatsApp({
-      url: genericResult.url,
-      slug: genericResult.slug,
-      isGeneric: true,
-    })
-      .then((outcome) => {
-        if (outcome === 'copied') {
-          onNotify?.(
-            'WhatsApp opened with link — generic QR copied to clipboard (paste with Ctrl/Cmd+V).'
-          );
-        } else {
-          onNotify?.('WhatsApp opened with link — generic QR PNG downloaded to attach.');
-        }
-      })
-      .catch(() => {
-        onNotify?.('WhatsApp opened with generic invitation link.');
-      });
-  };
-
-  const genericInvitedEvents = genericResult
-    ? resolveInvitedEvents(genericResult.eventIds, events)
-    : [];
 
   return (
     <section
@@ -209,12 +70,14 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
           New invitation
         </h2>
         <p className="mt-0.5 text-sm text-[#6B5457]">
-          Add everyone this invitation is addressed to.
+          {isGeneric
+            ? 'Create a reusable generic invitation tracked internally by nickname.'
+            : 'Add everyone this invitation is addressed to.'}
         </p>
       </div>
 
       <form onSubmit={onSubmit} className="mt-5 space-y-5" noValidate>
-        {/* 1. Bride Side / Groom Side Radio Selection (First, before Guest Names) */}
+        {/* 1. Bride Side / Groom Side Radio Selection */}
         <fieldset>
           <legend className="block text-sm font-semibold text-[#231618] mb-2">
             Guest side
@@ -258,7 +121,7 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
           </div>
         </fieldset>
 
-        {/* 2. Generic Checkbox (Above Guest Names) */}
+        {/* 2. Generic Toggle */}
         <div>
           <label
             className={`inline-flex items-center gap-2.5 rounded-xl border px-3.5 py-2 text-sm font-medium transition-colors cursor-pointer select-none ${
@@ -269,13 +132,44 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
           >
             <input
               type="checkbox"
+              data-testid="generic-invite-toggle"
               checked={isGeneric}
               onChange={(e) => onGenericChange(e.target.checked)}
               className="h-4 w-4 rounded border-[#CBB79C] accent-[#9E2A2B] cursor-pointer shrink-0"
             />
-            <span>Generic</span>
+            <span>Generic Invite</span>
           </label>
         </div>
+
+        {/* 2b. Required Internal Tracking Nickname (Generic Invite Only) */}
+        {isGeneric && (
+          <div className="rounded-xl border border-[#DFBE7B] bg-[#FDF3D0]/65 p-3.5">
+            <label
+              htmlFor="generic-invite-nickname"
+              className="block text-sm font-semibold text-[#4D0A14] mb-1.5"
+            >
+              Nickname <span className="text-[#9E2A2B]">*</span>
+            </label>
+            <input
+              id="generic-invite-nickname"
+              data-testid="generic-nickname-input"
+              type="text"
+              required
+              value={genericNickname}
+              onChange={(e) => onGenericNicknameChange(e.target.value)}
+              placeholder="e.g. OfficeFriends or CollegeGroup"
+              maxLength={BLUEPRINT_LIMITS.NICKNAME_MAX - GENERIC_NICKNAME_PREFIX.length}
+              className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3.5 py-2 text-sm text-[#231618] placeholder:text-[#9A8588] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 transition-colors"
+            />
+            <p className="mt-1.5 text-[11px] text-[#6B5457] leading-relaxed">
+              Tracked internally in Studio &amp; Check RSVP as{' '}
+              <span className="font-mono font-medium text-[#4D0A14]">
+                {formattedTrackingNickname || 'TMP_<nickname>'}
+              </span>
+              . Never shown on the public guest invitation.
+            </p>
+          </div>
+        )}
 
         {/* 3. Guest Names Input List + Add another name + With family (disabled when Generic) */}
         <div
@@ -421,120 +315,18 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
           <button
             type="submit"
             disabled={isSubmitting}
+            data-testid="generate-invitation-button"
             className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#A13030] px-5 py-3 text-sm font-medium text-[#FAF5EC] hover:bg-[#842222] disabled:opacity-60 transition-colors cursor-pointer"
           >
             <Sparkles className="w-4 h-4" aria-hidden="true" />
-            {isSubmitting ? 'Generating invitation…' : 'Generate invitation page'}
+            {isSubmitting
+              ? 'Generating invitation…'
+              : isGeneric
+                ? 'Generate generic invitation'
+                : 'Generate invitation page'}
           </button>
         </div>
       </form>
-
-      {/* Temporary Generic Invitation Link & Nameless QR Code (Disappears on Reload) */}
-      {genericResult && (
-        <div
-          data-testid="generic-invitation-result"
-          className="mt-5 rounded-xl bg-[#4D0A14] text-[#FAF5EC] p-4 sm:p-5 border border-[#DFBE7B]/30 space-y-4"
-        >
-          <div>
-            <p className="text-[11px] font-medium tracking-[0.18em] uppercase text-[#DFBE7B]">
-              Generic Invitation Ready
-            </p>
-            <p className="mt-1 text-xs text-[#EAD29F]/90 leading-relaxed">
-              <span className="font-semibold text-[#DFBE7B]">
-                {formatSideLabel(genericResult.side)}
-              </span>
-              {genericInvitedEvents.length > 0 && (
-                <>
-                  {' · '}
-                  {genericInvitedEvents.map((ev) => ev.title).join(' · ')}
-                </>
-              )}
-            </p>
-          </div>
-
-          <div>
-            <p className="text-[11px] text-[#EAD29F]/75 mb-1.5">Generic link</p>
-            <div className="rounded-lg border border-[#DFBE7B]/30 bg-[#3A070E]/75 px-3 py-2 font-mono text-[11px] text-[#FAF5EC] break-all select-all">
-              {genericResult.url}
-            </div>
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCopyGenericLink}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#DFBE7B] px-3 py-1.5 text-xs font-semibold text-[#3A070E] hover:bg-[#EAD29F] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                {copiedGeneric ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                    Link copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    Copy Link
-                  </>
-                )}
-              </button>
-
-              <a
-                href={genericWhatsAppUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={handleShareGenericOnWhatsApp}
-                aria-label="Share generic invitation on WhatsApp"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFBE7B]/45 bg-[#63111D]/65 px-3 py-1.5 text-xs font-medium text-[#FAF5EC] hover:bg-[#63111D] transition-colors whitespace-nowrap"
-              >
-                <Share2 className="w-3.5 h-3.5 text-[#DFBE7B]" aria-hidden="true" />
-                {sharingGenericWhatsApp ? 'Preparing…' : 'Share on WhatsApp'}
-              </a>
-
-              <a
-                href={genericResult.url}
-                onClick={(e) => {
-                  if (onPreviewInvite) {
-                    e.preventDefault();
-                    onPreviewInvite(genericResult.url);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFBE7B]/35 px-3 py-1.5 text-xs font-medium text-[#FAF5EC] hover:bg-[#63111D] transition-colors whitespace-nowrap"
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-[#DFBE7B]" aria-hidden="true" />
-                Preview invitation
-              </a>
-            </div>
-          </div>
-
-          <div className="pt-3 border-t border-[#DFBE7B]/20 flex flex-col sm:flex-row items-start sm:items-center gap-4">
-            {/* Nameless Static QR Preview */}
-            <div className="rounded-xl bg-[#FDFBF7] p-2.5 w-32 shrink-0 border border-[#DFBE7B]/35">
-              {genericQrPreview ? (
-                <img
-                  src={genericQrPreview}
-                  alt="Generic static QR code"
-                  className="w-full aspect-square object-contain"
-                />
-              ) : (
-                <div className="w-full aspect-square bg-[#F2E9DA] animate-pulse rounded" />
-              )}
-            </div>
-
-            <div className="space-y-2.5 flex-1">
-              <p className="text-xs text-[#EAD29F]/85 leading-relaxed">
-                Nameless generic QR code &amp; permanent guest code link. Preview card clears on page reload.
-              </p>
-              <button
-                type="button"
-                onClick={handleDownloadGenericQr}
-                disabled={downloadingGenericQr}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FAF5EC] px-3.5 py-2 text-xs font-semibold text-[#4D0A14] hover:bg-[#EAD29F] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                {downloadingGenericQr ? 'Downloading…' : 'Download QR (PNG)'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </section>
   );
 };

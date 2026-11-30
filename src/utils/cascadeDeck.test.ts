@@ -13,8 +13,10 @@ import {
   createInitialWheelGestureState,
   evaluateTouchNavigation,
   evaluateWheelNavigation,
+  getAdjacentSceneIndex,
   getEffectiveSceneScrollBoundary,
   getSceneScrollBoundary,
+  getScrollRopeVisibility,
   pickActiveCascadeSectionFromOffsets,
   pickMostVisibleSectionId,
 } from './cascadeDeck';
@@ -47,6 +49,8 @@ test('buildInviteCascadeSections returns 6 canonical chapters with Bride & Groom
   assert.equal(sections[1].theme, 'yellow');
   assert.equal(sections[4].theme, 'maroon');
   assert.equal(sections[5].theme, 'yellow');
+  assert.equal(sections[5].label, 'Blessings');
+  assert.ok(!sections[5].label.toLowerCase().includes('rsvp'));
 });
 
 test('buildInviteCascadeSections omits celebrations and countdown cleanly when absent', () => {
@@ -244,6 +248,8 @@ test('buildCinemaScenes creates dedicated full-viewport scenes with Bride & Groo
   assert.equal(scenes[5].label, 'Wedding');
   assert.equal(scenes[6].theme, 'maroon');
   assert.equal(scenes[7].theme, 'yellow');
+  assert.equal(scenes[7].label, 'Blessings');
+  assert.ok(!scenes[7].label.toLowerCase().includes('rsvp'));
 });
 
 test('computeCinemaSceneTransition dissolves scenes in-place with zero flash and opposing parallax', () => {
@@ -641,3 +647,53 @@ test('evaluateWheelNavigation accepts a fresh desktop wheel scroll right after t
   });
   assert.equal(second.action, 'advance-next');
 });
+
+test('getScrollRopeVisibility hides upscroll on first section, hides downscroll on last section, and shows both on middle sections', () => {
+  // While curtain/seal is closed, both ropes stay hidden
+  assert.deepEqual(getScrollRopeVisibility(0, 10, false), {
+    showUp: false,
+    showDown: false,
+  });
+  assert.deepEqual(getScrollRopeVisibility(3, 10, false), {
+    showUp: false,
+    showDown: false,
+  });
+
+  // First section (index 0): no upscroll, downscroll visible
+  assert.deepEqual(getScrollRopeVisibility(0, 10, true), {
+    showUp: false,
+    showDown: true,
+  });
+
+  // Middle sections: both upscroll roll rope and downscroll pull rope visible
+  assert.deepEqual(getScrollRopeVisibility(1, 10, true), {
+    showUp: true,
+    showDown: true,
+  });
+  assert.deepEqual(getScrollRopeVisibility(8, 10, true), {
+    showUp: true,
+    showDown: true,
+  });
+
+  // Last section (index totalScenes - 1): upscroll visible, no downscroll
+  assert.deepEqual(getScrollRopeVisibility(9, 10, true), {
+    showUp: true,
+    showDown: false,
+  });
+
+  // Single-scene edge case: neither rope shown
+  assert.deepEqual(getScrollRopeVisibility(0, 1, true), {
+    showUp: false,
+    showDown: false,
+  });
+});
+
+test('getAdjacentSceneIndex steps cleanly to previous or next section with clamping', () => {
+  assert.equal(getAdjacentSceneIndex(0, 10, 'down'), 1);
+  assert.equal(getAdjacentSceneIndex(0, 10, 'up'), 0);
+  assert.equal(getAdjacentSceneIndex(4, 10, 'up'), 3);
+  assert.equal(getAdjacentSceneIndex(4, 10, 'down'), 5);
+  assert.equal(getAdjacentSceneIndex(9, 10, 'up'), 8);
+  assert.equal(getAdjacentSceneIndex(9, 10, 'down'), 9);
+});
+

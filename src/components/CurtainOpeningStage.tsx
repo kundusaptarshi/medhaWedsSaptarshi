@@ -232,18 +232,24 @@ export const CurtainOpeningStage: React.FC<CurtainOpeningStageProps> = ({
                 : 'opacity-100 scale-100'
             }`}
           >
-            <RoyalWaxSeal
-              onOpen={onOpen}
-              disabled={!layer.isInteractive}
-              sizeClassName="w-[148px] h-[148px] sm:w-44 sm:h-44"
-              ringOffsetClassName="focus-visible:ring-offset-[#4D0A14]"
-            />
+            <div
+              data-testid="curtain-seal-pulse-body"
+              className={layer.isInteractive ? 'animate-seal-pulse-bulge' : undefined}
+            >
+              <RoyalWaxSeal
+                onOpen={onOpen}
+                disabled={!layer.isInteractive}
+                sizeClassName="w-[148px] h-[148px] sm:w-44 sm:h-44"
+                ringOffsetClassName="focus-visible:ring-offset-[#4D0A14]"
+              />
+            </div>
           </div>
         </div>
 
         {/* Quiet Editorial Tap Prompt */}
         <p
-          className={`relative z-20 text-[11px] font-medium tracking-[0.3em] uppercase text-[#F0D8A6] drop-shadow-[0_2px_8px_rgba(16,1,4,0.92)] transition-all duration-[300ms] ease-out ${
+          data-testid="curtain-tap-prompt"
+          className={`relative z-20 text-[13px] sm:text-[14px] font-medium tracking-[0.28em] uppercase text-[#F0D8A6] drop-shadow-[0_2px_8px_rgba(16,1,4,0.92)] transition-all duration-[300ms] ease-out ${
             layer.sealUnsealing
               ? 'opacity-0 translate-y-3'
               : 'opacity-100 translate-y-0'

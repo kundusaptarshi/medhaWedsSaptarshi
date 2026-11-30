@@ -85,7 +85,8 @@ const BRIDE_HOUSE_DETAILS = {
   sideLabel: "Bride's Side",
   venueName: "Bride's Family House",
   venueAddress: 'Baranagar, Kolkata',
-  directionsUrl: 'https://www.google.com/maps/search/?api=1&query=Baranagar,+Kolkata',
+  directionsUrl:
+    'https://www.google.com/maps/search/?api=1&query=Utpal%E2%80%99s+House%2C+32%2F18%2F8%2F1%2C+Neogipara%2C+Ariadaha%2C+Baranagar%2C+West+Bengal+700036',
   mobileDirectionsUrl: 'https://maps.app.goo.gl/c3vwytokt9i6m9Pp8',
 };
 

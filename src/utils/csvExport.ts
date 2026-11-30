@@ -1,9 +1,17 @@
-import type { InvitationRecord } from '../types';
-import { buildInvitationUrl } from './invitationLogic';
+import type { InvitationRecord, MehendiRsvpRow } from '../types';
+import {
+  buildInvitationUrl,
+  formatEventAttendanceLabel,
+  formatGuestAlcoholChoiceLabel,
+  formatGuestAlcoholLabel,
+  formatGuestFoodLabel,
+  formatSideLabel,
+} from './invitationLogic';
 import { downloadBlob } from './zipBuilder';
 
 export const UTF8_BOM = '\uFEFF';
 export const DEFAULT_INVITE_LINKS_CSV_FILENAME = 'filtered-invite-links.csv';
+export const DEFAULT_MEHENDI_RSVP_CSV_FILENAME = 'mehendi-cocktail-rsvps.csv';
 
 export type CsvInvitationLike = Pick<
   InvitationRecord,
@@ -66,6 +74,74 @@ export function downloadFilteredInviteLinksCsv(
 ): boolean {
   if (invitations.length === 0) return false;
   const csvContent = buildFilteredInviteLinksCsv(invitations, origin);
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  downloadBlob(blob, filename);
+  return true;
+}
+
+/**
+ * Builds a UTF-8 BOM-prefixed CSV string for Mehendi/Cocktail RSVP rows,
+ * expanding each individual coming guest into its own preference row.
+ */
+export function buildMehendiRsvpCsv(
+  rsvpRows: ReadonlyArray<MehendiRsvpRow>
+): string {
+  const lines: string[] = [
+    'Guest Name,Side,Invite Type,Tracking Nickname,Attendance,Headcount,Guest Row,Food Preference,Beverage Preference,Alcohol Type',
+  ];
+
+  for (const row of rsvpRows) {
+    const inviteType =
+      row.source === 'generic' ? 'Generic Invite' : 'Personalized Invite';
+    const tracking = row.genericNickname ?? '—';
+
+    if (row.entry?.attending === 'coming' && row.entry.guests.length > 0) {
+      const headcountStr = String(row.entry.headcount ?? row.entry.guests.length);
+      row.entry.guests.forEach((guest, idx) => {
+        const guestSlot = `Guest ${idx + 1}`;
+        const cells = [
+          row.guestName,
+          formatSideLabel(row.side),
+          inviteType,
+          tracking,
+          'Coming',
+          headcountStr,
+          guestSlot,
+          formatGuestFoodLabel(guest),
+          formatGuestAlcoholLabel(guest),
+          formatGuestAlcoholChoiceLabel(guest),
+        ];
+        lines.push(cells.map((cell) => escapeCsvCell(cell)).join(','));
+      });
+    } else {
+      const cells = [
+        row.guestName,
+        formatSideLabel(row.side),
+        inviteType,
+        tracking,
+        formatEventAttendanceLabel(row.entry),
+        '0',
+        '—',
+        '—',
+        '—',
+        '—',
+      ];
+      lines.push(cells.map((cell) => escapeCsvCell(cell)).join(','));
+    }
+  }
+
+  return `${UTF8_BOM}${lines.join('\r\n')}\r\n`;
+}
+
+/**
+ * Triggers a browser CSV file download for the currently filtered Mehendi/Cocktail RSVPs.
+ */
+export function downloadMehendiRsvpCsv(
+  rsvpRows: ReadonlyArray<MehendiRsvpRow>,
+  filename = DEFAULT_MEHENDI_RSVP_CSV_FILENAME
+): boolean {
+  if (rsvpRows.length === 0) return false;
+  const csvContent = buildMehendiRsvpCsv(rsvpRows);
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   downloadBlob(blob, filename);
   return true;

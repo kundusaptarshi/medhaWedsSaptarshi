@@ -1,9 +1,14 @@
 import type {
-  EventRsvpDraft,
   EventRsvpEntry,
+  GenericMehendiRsvpEntry,
+  GuestRsvpPreference,
+  GuestRsvpPreferenceDraft,
   GuestSide,
   InvitationRecord,
-  InvitationRsvp,
+  MehendiRsvpDraft,
+  MehendiRsvpRow,
+  MehendiRsvpStatusFilter,
+  RsvpAlcoholChoice,
   RsvpAlcoholPreference,
   RsvpFoodPreference,
   ValidationResult,
@@ -11,6 +16,8 @@ import type {
 } from '../types';
 
 export const BRAND_PREFIX = 'MedhaWedsSaptarshi';
+export const GENERIC_NICKNAME_PREFIX = 'TMP_';
+export const CANONICAL_PRODUCTION_ORIGIN = 'https://medhawedssaptarshi.pages.dev';
 
 export const BLUEPRINT_LIMITS = {
   SLUG_MIN: 2,
@@ -19,6 +26,9 @@ export const BLUEPRINT_LIMITS = {
   GUEST_NAMES_MAX_ITEMS: 20,
   DISPLAY_GUEST_NAME_MAX: 300,
   EVENT_IDS_MAX_ITEMS: 20,
+  NICKNAME_MAX: 120,
+  RSVP_HEADCOUNT_MIN: 1,
+  RSVP_HEADCOUNT_MAX: 20,
 } as const;
 
 export const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
@@ -64,6 +74,68 @@ export function formatGuestDisplayName(
   if (parts.length === 1) return parts[0];
   if (parts.length === 2) return `${parts[0]} & ${parts[1]}`;
   return `${parts.slice(0, -1).join(', ')} & ${parts[parts.length - 1]}`;
+}
+
+/**
+ * Formats a Studio-only generic invite nickname with the canonical TMP_ prefix.
+ * Returns empty string if no non-whitespace nickname content was provided.
+ */
+export function formatGenericNickname(rawNickname: string): string {
+  const trimmed = rawNickname.trim();
+  if (!trimmed) return '';
+  const withoutPrefix = trimmed.replace(/^tmp_+/i, '').trim();
+  if (!withoutPrefix) return '';
+  return `${GENERIC_NICKNAME_PREFIX}${withoutPrefix}`;
+}
+
+/**
+ * Strips the leading TMP_ prefix when pre-filling the edit nickname input in Studio.
+ */
+export function stripGenericNicknamePrefix(storedNickname: string): string {
+  return storedNickname.trim().replace(/^tmp_+/i, '').trim();
+}
+
+/**
+ * Returns the internal Studio tracking label (TMP_<nickname>) for a generic invitation.
+ */
+export function getGenericTrackingLabel(
+  inv: Pick<InvitationRecord, 'nickname' | 'displayGuestName' | 'slug'>
+): string {
+  const candidate = inv.nickname?.trim() || inv.displayGuestName?.trim() || '';
+  if (candidate) {
+    return candidate.startsWith(GENERIC_NICKNAME_PREFIX)
+      ? candidate
+      : formatGenericNickname(candidate) || `${GENERIC_NICKNAME_PREFIX}${inv.slug}`;
+  }
+  return `${GENERIC_NICKNAME_PREFIX}${inv.slug}`;
+}
+
+/**
+ * Formats a generic invitation's nickname for Studio UI display (Invitation History,
+ * Check RSVP, Featured Ready card, Delete modal) by stripping the internal `TMP_`
+ * database prefix and prepending `"Nickname: "`.
+ */
+export function formatGenericNicknameDisplay(
+  rawOrInv:
+    | string
+    | Pick<InvitationRecord, 'nickname' | 'displayGuestName' | 'slug'>
+    | null
+    | undefined
+): string {
+  const raw =
+    typeof rawOrInv === 'string'
+      ? rawOrInv
+      : rawOrInv
+        ? getGenericTrackingLabel(rawOrInv)
+        : '';
+  const cleaned = stripGenericNicknamePrefix(raw);
+  if (cleaned) {
+    return `Nickname: ${cleaned}`;
+  }
+  if (rawOrInv && typeof rawOrInv !== 'string' && rawOrInv.slug) {
+    return `Nickname: ${rawOrInv.slug}`;
+  }
+  return 'Nickname: Generic';
 }
 
 /**
@@ -127,16 +199,80 @@ export function generateUniqueSlug(
 export const STUDIO_PATH = '/studio';
 export const STUDIO_DISPLAY_PATH = '/studio';
 
+export type ResolvedAppRoute =
+  | { kind: 'studio' }
+  | { kind: 'invite'; slug: string }
+  | { kind: 'not-found'; reason: 'root' | 'missing-slug' | 'unknown' };
+
+/**
+ * Returns true ONLY when the pathname explicitly targets /studio (with optional trailing slash).
+ * Root ("/"), "/invite", and arbitrary unknown paths must NEVER resolve to Studio.
+ */
+export function isStudioPath(pathname: string): boolean {
+  return /^\/studio\/?$/i.test(pathname.trim());
+}
+
+/**
+ * Strict route resolver:
+ * - `/studio` or `/studio/` -> Studio page
+ * - `/invite/<slug>` (or legacy `?invite=<slug>` on `/invite`) -> Invitation view
+ * - `/`, `/invite`, `/invite/`, or any other path -> clean Not-Found / Landing state (never Studio)
+ */
+export function resolveAppRoute(
+  pathname: string,
+  search = ''
+): ResolvedAppRoute {
+  if (isStudioPath(pathname)) {
+    return { kind: 'studio' };
+  }
+
+  const slugFromPath = parseInviteSlugFromPath(pathname);
+  if (slugFromPath) {
+    return { kind: 'invite', slug: slugFromPath };
+  }
+
+  // Optional legacy query support only when an explicit valid ?invite=<slug> parameter is provided
+  const params = new URLSearchParams(search);
+  const queryInvite = params.get('invite')?.trim().toLowerCase() ?? '';
+  if (queryInvite && SLUG_PATTERN.test(queryInvite)) {
+    return { kind: 'invite', slug: queryInvite };
+  }
+
+  const cleaned = pathname.replace(/\/+$/, '');
+  if (cleaned === '' || cleaned === '/') {
+    return { kind: 'not-found', reason: 'root' };
+  }
+  if (cleaned.toLowerCase() === '/invite') {
+    return { kind: 'not-found', reason: 'missing-slug' };
+  }
+  return { kind: 'not-found', reason: 'unknown' };
+}
+
+/**
+ * Resolves the public origin for invitation links.
+ * Automatically swaps AI Studio preview (*.run.app) or localhost origins
+ * for the canonical production domain so shared links always work publicly.
+ */
+export function resolveCanonicalOrigin(origin?: string): string {
+  if (origin !== undefined && origin.trim().length > 0) {
+    return origin.trim().replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    const currentOrigin = window.location.origin.replace(/\/+$/, '');
+    const isPreviewOrLocal =
+      /\.run\.app$/i.test(window.location.hostname) ||
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1';
+    return isPreviewOrLocal ? CANONICAL_PRODUCTION_ORIGIN : currentOrigin;
+  }
+  return CANONICAL_PRODUCTION_ORIGIN;
+}
+
 /**
  * Builds the canonical invitation URL for a guest code (/invite/<guestCode>).
  */
 export function buildInvitationUrl(slug: string, origin?: string): string {
-  const resolvedOrigin =
-    origin !== undefined
-      ? origin.replace(/\/+$/, '')
-      : typeof window !== 'undefined'
-        ? window.location.origin
-        : 'https://medhawedssaptarshi.pages.dev';
+  const resolvedOrigin = resolveCanonicalOrigin(origin);
   return `${resolvedOrigin}/invite/${slug}`;
 }
 
@@ -144,32 +280,25 @@ export function buildInvitationUrl(slug: string, origin?: string): string {
  * Builds the canonical URL for the Invitation Studio (/studio).
  */
 export function buildStudioUrl(origin?: string): string {
-  const resolvedOrigin =
-    origin !== undefined
-      ? origin.replace(/\/+$/, '')
-      : typeof window !== 'undefined'
-        ? window.location.origin
-        : 'https://medhawedssaptarshi.pages.dev';
+  const resolvedOrigin = resolveCanonicalOrigin(origin);
   return `${resolvedOrigin}${STUDIO_PATH}`;
 }
 
 /**
- * Returns the canonical studio URL (pathname + preserved search, no hash) when
- * the current studio location needs normalization (e.g. "/" or "/#us-through-the-years"),
- * or null if the address bar is already exactly canonical.
+ * Normalizes trailing slash or stray hash ONLY when already on /studio.
+ * Never rewrites root ("/") or unknown paths to /studio.
  */
 export function getCanonicalStudioTargetUrl(
   pathname: string,
   hash = '',
   search = ''
 ): string | null {
-  if (parseInviteSlugFromPath(pathname) !== null) {
+  if (!isStudioPath(pathname)) {
     return null;
   }
-  const normalizedPath = pathname.replace(/\/+$/, '');
-  const hasTrailingSlash = pathname !== STUDIO_PATH && normalizedPath === STUDIO_PATH;
+  const hasTrailingSlash = pathname !== STUDIO_PATH;
   const hasHash = hash.length > 0;
-  if (normalizedPath !== STUDIO_PATH || hasTrailingSlash || hasHash) {
+  if (hasTrailingSlash || hasHash) {
     return `${STUDIO_PATH}${search}`;
   }
   return null;
@@ -194,8 +323,7 @@ export function parseInviteSlugFromPath(pathname: string): string | null {
 }
 
 /**
- * Builds a permanent self-contained URL for a generic (nameless) invitation
- * encoding the selected guest side and canonical event IDs.
+ * Builds a permanent self-contained URL for a legacy query-encoded generic invitation.
  */
 export function buildGenericInvitationUrl(
   side: GuestSide,
@@ -231,19 +359,30 @@ export function parseGenericInviteParams(search: string): {
 }
 
 /**
- * Validates generic invitation draft inputs (requires side and at least one event, no guest name).
+ * Validates persistent generic invitation draft inputs (requires side, internal nickname, and at least one event).
  */
 export function validateGenericInvitationDraft(
   side: GuestSide,
+  rawNickname: string,
   selectedEventIds: string[]
 ): ValidationResult {
   const errors: string[] = [];
   if (side !== 'bride' && side !== 'groom') {
     errors.push('Please select Bride Side or Groom Side.');
   }
+  const formattedNickname = formatGenericNickname(rawNickname);
+  if (!formattedNickname) {
+    errors.push('Please enter a tracking nickname for this generic invitation.');
+  } else if (formattedNickname.length > BLUEPRINT_LIMITS.NICKNAME_MAX) {
+    errors.push(
+      `Nickname must stay under ${BLUEPRINT_LIMITS.NICKNAME_MAX - GENERIC_NICKNAME_PREFIX.length} characters.`
+    );
+  }
   const uniqueEvents = Array.from(new Set(selectedEventIds.filter(Boolean)));
   if (uniqueEvents.length === 0) {
     errors.push('Please select at least one wedding event for this invitation.');
+  } else if (uniqueEvents.length > BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS) {
+    errors.push(`A maximum of ${BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS} events can be selected.`);
   }
   return {
     valid: errors.length === 0,
@@ -252,56 +391,61 @@ export function validateGenericInvitationDraft(
 }
 
 /**
- * Builds the exact WhatsApp wedding invitation message with the invitation-specific URL.
+ * Builds the exact WhatsApp wedding invitation message with encoding-safe
+ * Unicode escapes and the canonical invitation URL (no QR code attachment or QR wording).
  */
 export function buildWhatsAppMessage(_displayGuestName: string, inviteUrl: string): string {
+  const heart = '\u{2764}\u{FE0F}';
+  const sparkles = '\u{2728}';
+  const linkIcon = '\u{1F517}';
+
+  // Ensure any preview/local origin passed into inviteUrl is normalized to production
+  const normalizedUrl = inviteUrl.replace(
+    /^https?:\/\/([^/]*\.run\.app|localhost(?::\d+)?|127\.0\.0\.1(?::\d+)?)/i,
+    CANONICAL_PRODUCTION_ORIGIN
+  );
+
   return [
-    '❤️ *A WEDDING INVITATION* ❤️',
-    '',
-    "Some of life's most beautiful moments become even more special when shared with the people we hold dear.",
+    `${heart} *A WEDDING INVITATION* ${heart}`,
     '',
     'As we begin a beautiful new chapter together, we are delighted to invite you to be a part of our wedding celebrations. Your presence, love, and blessings would make this occasion truly unforgettable.',
     '',
-    'We have created a wedding website with all the details of our celebrations and our invitation.',
-    '',
-    `✨ *OUR WEDDING INVITATION* 🔗 ${inviteUrl}`,
-    '',
-    'You can also scan the QR code attached to this message to access our invitation.',
+    `${sparkles} *OUR WEDDING INVITATION* ${linkIcon} ${normalizedUrl}`,
     '',
     'We sincerely hope you will join us as we celebrate love, togetherness, and the beginning of our forever!',
     '',
     'With Love, ',
-    '_*Medha & Saptarshi*_ ❤️',
+    `_*Medha & Saptarshi*_ ${heart}`,
   ].join('\n');
 }
 
 /**
- * Builds a pre-filled WhatsApp share URL that opens WhatsApp's contacts picker
- * with the exact invitation message and invitation-specific link.
+ * Builds a pre-filled WhatsApp share URL using api.whatsapp.com/send directly
+ * (avoiding wa.me's 302 redirect which can corrupt 4-byte UTF-8 emojis like 🔗 into ).
  */
 export function buildWhatsAppShareUrl(displayGuestName: string, inviteUrl: string): string {
   const message = buildWhatsAppMessage(displayGuestName, inviteUrl);
-  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+  return `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
 }
 
 /**
- * Builds the exact WhatsApp message for a generic (nameless) invitation link.
+ * Builds the exact WhatsApp message for a generic invitation link.
  */
 export function buildGenericWhatsAppMessage(inviteUrl: string): string {
   return buildWhatsAppMessage('', inviteUrl);
 }
 
 /**
- * Builds a pre-filled WhatsApp share URL for a generic (nameless) invitation
- * that opens WhatsApp's contacts picker with the exact invitation message and link.
+ * Builds a pre-filled WhatsApp share URL for a generic invitation using api.whatsapp.com/send
+ * so UTF-8 emojis (❤️, ✨, 🔗) render cleanly without redirect corruption.
  */
 export function buildGenericWhatsAppShareUrl(inviteUrl: string): string {
   const message = buildGenericWhatsAppMessage(inviteUrl);
-  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+  return `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
 }
 
 /**
- * Validates invitation form inputs against firebase-blueprint.json boundaries.
+ * Validates personalized invitation form inputs against firebase-blueprint.json boundaries.
  */
 export function validateInvitationDraft(
   side: GuestSide,
@@ -359,7 +503,7 @@ export function getInvitationSortTimestamp(
 }
 
 /**
- * Filters invitations by guest name query, optional event ID, and optional side ('all' | 'bride' | 'groom'),
+ * Filters invitations by guest name / nickname query, optional event ID, and optional side ('all' | 'bride' | 'groom'),
  * always sorted strictly newest first (prioritizing updatedAtMs over createdAtMs).
  */
 export function filterAndSortInvitations(
@@ -380,6 +524,10 @@ export function filterAndSortInvitations(
       }
       if (!q) return true;
       if (inv.displayGuestName.toLowerCase().includes(q)) return true;
+      if (inv.nickname && inv.nickname.toLowerCase().includes(q)) return true;
+      if (inv.isGeneric && formatGenericNicknameDisplay(inv).toLowerCase().includes(q)) {
+        return true;
+      }
       if (inv.slug.toLowerCase().includes(q)) return true;
       return inv.guestNames.some((name) => name.toLowerCase().includes(q));
     })
@@ -417,63 +565,109 @@ export function formatTimestamp(ms: number): string {
   }).format(date);
 }
 
-export const RSVP_HEADCOUNT_MIN = 1;
-export const RSVP_HEADCOUNT_MAX = 50;
-export const ALCOHOL_ENABLED_EVENT_ID = 'mehendi-cocktail';
+export const MEHENDI_EVENT_ID = 'mehendi-cocktail';
+export const GENERIC_RSVPS_MAX_ITEMS = 200;
 
-export const VALID_RSVP_EVENT_IDS = [
-  'mehendi-cocktail',
-  'aiburobhat',
-  'haldi',
-  'wedding',
-  'boubhat',
-  'reception',
+export const RSVP_ALCOHOL_CHOICES: ReadonlyArray<{
+  value: RsvpAlcoholChoice;
+  label: string;
+}> = [
+  { value: 'beer', label: 'Beer' },
+  { value: 'whiskey', label: 'Whiskey' },
+  { value: 'rum', label: 'Rum' },
+  { value: 'wine', label: 'Wine' },
+  { value: 'vodka', label: 'Vodka' },
+  { value: 'cocktails', label: 'Cocktails' },
 ] as const;
 
-export const VALID_EVENT_ID_SET = new Set<string>(VALID_RSVP_EVENT_IDS);
+export const VALID_ALCOHOL_CHOICE_SET = new Set<string>(
+  RSVP_ALCOHOL_CHOICES.map((opt) => opt.value)
+);
 
 /**
- * Alcohol / No Alcohol selection applies strictly to Mehendi/Cocktail.
+ * RSVP applies exclusively to the Mehendi/Cocktail celebration.
  */
-export function eventSupportsAlcohol(eventId: string): boolean {
-  return eventId === ALCOHOL_ENABLED_EVENT_ID;
+export function isMehendiCocktailEvent(eventId: string): boolean {
+  return eventId === MEHENDI_EVENT_ID;
 }
 
 /**
- * Parses a headcount input with Number.parseInt(value, 10) and clamps it to an
- * integer in [1, 50], defaulting to 1 if empty or invalid.
+ * Generates a Firestore-safe ID matching ^[a-zA-Z0-9_-]+$ for a generic RSVP entry.
  */
-export function normalizeHeadcount(value: unknown): number {
-  if (value === null || value === undefined) {
-    return RSVP_HEADCOUNT_MIN;
+export function generateGenericRsvpId(): string {
+  const ts = Date.now().toString(36);
+  let rand = '';
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(6);
+    crypto.getRandomValues(bytes);
+    rand = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  } else {
+    rand = Math.random().toString(36).slice(2, 10);
   }
-  const rawStr = typeof value === 'string' ? value.trim() : String(value).trim();
-  if (rawStr === '') {
-    return RSVP_HEADCOUNT_MIN;
+  return `gr_${ts}_${rand}`;
+}
+
+export function normalizeAlcoholChoice(raw: unknown): RsvpAlcoholChoice | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().toLowerCase();
+  if (VALID_ALCOHOL_CHOICE_SET.has(cleaned)) {
+    return cleaned as RsvpAlcoholChoice;
   }
-  const parsed = Number.parseInt(rawStr, 10);
-  if (!Number.isInteger(parsed)) {
-    return RSVP_HEADCOUNT_MIN;
-  }
-  return Math.max(RSVP_HEADCOUNT_MIN, Math.min(RSVP_HEADCOUNT_MAX, parsed));
+  return null;
+}
+
+export function clampRsvpHeadcount(raw: unknown, fallback = 1): number {
+  const num = typeof raw === 'number' && Number.isFinite(raw) ? Math.trunc(raw) : fallback;
+  return Math.max(
+    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+    Math.min(BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX, num)
+  );
 }
 
 /**
- * Strictly normalizes a single per-event RSVP entry to satisfy Firestore
- * isValidEventRsvpEntry rules:
- * - Always returns the exact 4 keys: attending, headcount, foodPreference, alcoholPreference.
- * - For 'coming': integer headcount in [1, 50] (default 1), foodPreference in 'veg' | 'non_veg' | null,
- *   and alcoholPreference in 'alcohol' | 'no_alcohol' | null ONLY for 'mehendi-cocktail' (always null otherwise).
- * - For 'not_coming': headcount, foodPreference, and alcoholPreference are always null.
- * - Returns null for unanswered or invalid entries so callers omit them from byEvent.
+ * Normalizes a single guest's food & beverage preferences.
  */
-export function normalizeEventRsvpEntry(
-  eventId: string,
-  raw: unknown
-): EventRsvpEntry | null {
-  if (!VALID_EVENT_ID_SET.has(eventId)) return null;
+export function normalizeGuestRsvpPreference(raw: unknown): GuestRsvpPreference {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      foodPreference: null,
+      alcoholPreference: null,
+      alcoholChoice: null,
+    };
+  }
+  const obj = raw as Record<string, unknown>;
+  const foodPreference: RsvpFoodPreference | null =
+    obj.foodPreference === 'veg' || obj.foodPreference === 'non_veg'
+      ? obj.foodPreference
+      : null;
+  const alcoholPreference: RsvpAlcoholPreference | null =
+    obj.alcoholPreference === 'alcohol' || obj.alcoholPreference === 'no_alcohol'
+      ? obj.alcoholPreference
+      : null;
+  const alcoholChoice: RsvpAlcoholChoice | null =
+    alcoholPreference === 'alcohol'
+      ? normalizeAlcoholChoice(obj.alcoholChoice)
+      : null;
+
+  return {
+    foodPreference,
+    alcoholPreference,
+    alcoholChoice,
+  };
+}
+
+/**
+ * Strictly normalizes a Mehendi/Cocktail RSVP entry into the canonical per-guest format:
+ * - Always returns `{ attending, headcount, guests }`.
+ * - For `'coming'`: `headcount` is an integer 1..20 matching `guests.length`, where each
+ *   guest entry enforces `alcoholChoice == null` whenever `alcoholPreference !== 'alcohol'`.
+ * - Backward compatible: upgrades legacy single-guest docs that only have top-level
+ *   `foodPreference`, `alcoholPreference`, `alcoholChoice` into a 1-guest `guests` array.
+ * - For `'not_coming'`: `headcount` is `null` and `guests` is `[]`.
+ * - Returns `null` for unanswered or invalid entries.
+ */
+export function normalizeMehendiRsvpEntry(raw: unknown): EventRsvpEntry | null {
   if (!raw || typeof raw !== 'object') return null;
-
   const entry = raw as Record<string, unknown>;
   const attending = entry.attending;
 
@@ -481,29 +675,46 @@ export function normalizeEventRsvpEntry(
     return {
       attending: 'not_coming',
       headcount: null,
-      foodPreference: null,
-      alcoholPreference: null,
+      guests: [],
     };
   }
 
   if (attending === 'coming') {
-    const headcount = normalizeHeadcount(entry.headcount);
-    const foodPreference: RsvpFoodPreference | null =
-      entry.foodPreference === 'veg' || entry.foodPreference === 'non_veg'
-        ? entry.foodPreference
-        : null;
-    const alcoholPreference: RsvpAlcoholPreference | null =
-      eventSupportsAlcohol(eventId) &&
-      (entry.alcoholPreference === 'alcohol' ||
-        entry.alcoholPreference === 'no_alcohol')
-        ? entry.alcoholPreference
-        : null;
+    if (Array.isArray(entry.guests) && entry.guests.length > 0) {
+      const targetCount = clampRsvpHeadcount(entry.headcount, entry.guests.length);
+      const sliced = entry.guests
+        .slice(0, targetCount)
+        .map((g) => normalizeGuestRsvpPreference(g));
+      while (sliced.length < targetCount) {
+        sliced.push({
+          foodPreference: null,
+          alcoholPreference: null,
+          alcoholChoice: null,
+        });
+      }
+      return {
+        attending: 'coming',
+        headcount: sliced.length,
+        guests: sliced,
+      };
+    }
+
+    // Legacy single-guest fallback
+    const legacyGuest = normalizeGuestRsvpPreference(entry);
+    const targetCount = clampRsvpHeadcount(entry.headcount, 1);
+    const guests: GuestRsvpPreference[] = [legacyGuest];
+    while (guests.length < targetCount) {
+      guests.push({
+        foodPreference: null,
+        alcoholPreference: null,
+        alcoholChoice: null,
+      });
+    }
 
     return {
       attending: 'coming',
-      headcount,
-      foodPreference,
-      alcoholPreference,
+      headcount: guests.length,
+      guests,
     };
   }
 
@@ -511,8 +722,7 @@ export function normalizeEventRsvpEntry(
 }
 
 /**
- * Strictly normalizes a complete rsvp.byEvent map before saving to or reading from Firestore.
- * Only includes valid wedding event IDs that have an answered 'coming' or 'not_coming' entry.
+ * Strictly normalizes a stored rsvp.byEvent map to contain ONLY the Mehendi/Cocktail entry.
  */
 export function normalizeRsvpByEvent(
   rawByEvent: Record<string, unknown> | null | undefined
@@ -521,223 +731,551 @@ export function normalizeRsvpByEvent(
   if (!rawByEvent || typeof rawByEvent !== 'object') {
     return normalized;
   }
-
-  for (const eventId of VALID_RSVP_EVENT_IDS) {
-    if (!Object.prototype.hasOwnProperty.call(rawByEvent, eventId)) {
-      continue;
-    }
-    const normalizedEntry = normalizeEventRsvpEntry(eventId, rawByEvent[eventId]);
-    if (normalizedEntry) {
-      normalized[eventId] = normalizedEntry;
+  if (Object.prototype.hasOwnProperty.call(rawByEvent, MEHENDI_EVENT_ID)) {
+    const entry = normalizeMehendiRsvpEntry(rawByEvent[MEHENDI_EVENT_ID]);
+    if (entry) {
+      normalized[MEHENDI_EVENT_ID] = entry;
     }
   }
-
   return normalized;
 }
 
-export interface RsvpSummaryCounts {
-  totalSlots: number;
+/**
+ * Normalizes a single generic invite Mehendi/Cocktail RSVP submission stored
+ * inside `rsvps` (or legacy `genericRsvps`) on a generic invitation document.
+ */
+export function normalizeGenericRsvpEntry(
+  raw: unknown
+): GenericMehendiRsvpEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+  const guestName = typeof obj.guestName === 'string' ? obj.guestName.trim() : '';
+  if (!id || !ID_PATTERN.test(id) || id.length > 128) return null;
+  if (!guestName || guestName.length > BLUEPRINT_LIMITS.GUEST_NAME_MAX) return null;
+
+  const normalized = normalizeMehendiRsvpEntry(obj);
+  if (!normalized) return null;
+
+  const rawMs = typeof obj.respondedAtMs === 'number' ? Math.trunc(obj.respondedAtMs) : 0;
+  const respondedAtMs = Number.isFinite(rawMs) && rawMs > 0 ? rawMs : Date.now();
+
+  return {
+    id,
+    guestName,
+    attending: normalized.attending,
+    headcount: normalized.headcount,
+    guests: normalized.guests,
+    respondedAtMs,
+  };
+}
+
+export function normalizeGenericRsvps(raw: unknown): GenericMehendiRsvpEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const results: GenericMehendiRsvpEntry[] = [];
+  for (const item of raw) {
+    const normalized = normalizeGenericRsvpEntry(item);
+    if (normalized) {
+      results.push(normalized);
+    }
+    if (results.length >= GENERIC_RSVPS_MAX_ITEMS) break;
+  }
+  return results;
+}
+
+/**
+ * Reads generic RSVP entries from an invitation record, supporting the canonical `rsvps`
+ * array as well as any legacy `genericRsvps` entries (deduplicated by `id`).
+ */
+export function getGenericInvitationRsvps(
+  inv: Pick<InvitationRecord, 'rsvps' | 'genericRsvps'>
+): GenericMehendiRsvpEntry[] {
+  const primary = normalizeGenericRsvps(inv.rsvps);
+  const legacy = normalizeGenericRsvps(inv.genericRsvps);
+  if (legacy.length === 0) return primary;
+  if (primary.length === 0) return legacy;
+
+  const seen = new Set(primary.map((item) => item.id));
+  const merged = [...primary];
+  for (const item of legacy) {
+    if (!seen.has(item.id) && merged.length < GENERIC_RSVPS_MAX_ITEMS) {
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+export function createEmptyGuestRsvpDraft(): GuestRsvpPreferenceDraft {
+  return {
+    foodPreference: '',
+    alcoholPreference: '',
+    alcoholChoice: '',
+  };
+}
+
+/**
+ * Resizes the per-guest draft preference array to `targetCount`, preserving existing
+ * guest choices when incrementing or decrementing.
+ */
+export function resizeGuestRsvpDrafts(
+  current: ReadonlyArray<GuestRsvpPreferenceDraft>,
+  targetCount: number
+): GuestRsvpPreferenceDraft[] {
+  const count = clampRsvpHeadcount(targetCount, 1);
+  const next: GuestRsvpPreferenceDraft[] = [];
+  for (let i = 0; i < count; i++) {
+    if (i < current.length) {
+      const existing = current[i];
+      next.push({
+        foodPreference: existing.foodPreference,
+        alcoholPreference: existing.alcoholPreference,
+        alcoholChoice:
+          existing.alcoholPreference === 'alcohol' ? existing.alcoholChoice : '',
+      });
+    } else {
+      next.push(createEmptyGuestRsvpDraft());
+    }
+  }
+  return next;
+}
+
+export function createEmptyMehendiRsvpDraft(
+  guestName = '',
+  initialHeadcount = 1
+): MehendiRsvpDraft {
+  const count = clampRsvpHeadcount(initialHeadcount, 1);
+  return {
+    guestName,
+    attending: '',
+    headcount: count,
+    guests: resizeGuestRsvpDrafts([], count),
+  };
+}
+
+/**
+ * Builds an initial Mehendi/Cocktail RSVP form draft from an optional existing entry.
+ */
+export function buildInitialMehendiRsvpDraft(
+  existingEntry?: EventRsvpEntry | null,
+  guestName = '',
+  defaultHeadcount = 1
+): MehendiRsvpDraft {
+  const safeDefault = clampRsvpHeadcount(defaultHeadcount, 1);
+  if (!existingEntry) {
+    return createEmptyMehendiRsvpDraft(guestName, safeDefault);
+  }
+  if (existingEntry.attending === 'not_coming') {
+    return {
+      guestName,
+      attending: 'not_coming',
+      headcount: safeDefault,
+      guests: resizeGuestRsvpDrafts([], safeDefault),
+    };
+  }
+
+  const normalized = normalizeMehendiRsvpEntry(existingEntry);
+  const savedGuests = normalized?.guests ?? [];
+  const headcount = clampRsvpHeadcount(
+    normalized?.headcount ?? savedGuests.length,
+    safeDefault
+  );
+  const guestDrafts: GuestRsvpPreferenceDraft[] = resizeGuestRsvpDrafts(
+    savedGuests.map((g) => ({
+      foodPreference: g.foodPreference ?? '',
+      alcoholPreference: g.alcoholPreference ?? '',
+      alcoholChoice:
+        g.alcoholPreference === 'alcohol' ? g.alcoholChoice ?? '' : '',
+    })),
+    headcount
+  );
+
+  return {
+    guestName,
+    attending: 'coming',
+    headcount,
+    guests: guestDrafts,
+  };
+}
+
+export interface ValidateMehendiRsvpOptions {
+  requireGuestName: boolean;
+  allowEmptyAttendance?: boolean;
+  /** When provided (Without Family invitations), forces the exact fixed headcount. */
+  fixedHeadcount?: number;
+}
+
+/**
+ * Validates and normalizes a multi-guest Mehendi/Cocktail RSVP draft.
+ * - Enforces required Guest Name when `requireGuestName` is true (generic invites).
+ * - Resets headcount to `null` and guests to `[]` when Not Coming.
+ * - When Coming, resolves active headcount (fixedHeadcount when Without Family, else draft.headcount 1..20)
+ *   and validates each guest row (`Guest 1`..`Guest N`), enforcing `alcoholChoice == null`
+ *   whenever `alcoholPreference !== 'alcohol'`.
+ */
+export function validateMehendiRsvpDraft(
+  draft: MehendiRsvpDraft,
+  options: ValidateMehendiRsvpOptions
+): {
+  valid: boolean;
+  errors: string[];
+  entry: EventRsvpEntry | null;
+  guestName: string;
+} {
+  const errors: string[] = [];
+  const trimmedName = draft.guestName.trim();
+
+  if (options.requireGuestName) {
+    if (!trimmedName) {
+      errors.push('Please enter your name.');
+    } else if (trimmedName.length > BLUEPRINT_LIMITS.GUEST_NAME_MAX) {
+      errors.push(
+        `Guest name must be ${BLUEPRINT_LIMITS.GUEST_NAME_MAX} characters or fewer.`
+      );
+    }
+  }
+
+  if (draft.attending === '') {
+    if (options.allowEmptyAttendance) {
+      return {
+        valid: errors.length === 0,
+        errors,
+        entry: null,
+        guestName: trimmedName,
+      };
+    }
+    errors.push('Please select whether you are Coming or Not Coming.');
+    return {
+      valid: false,
+      errors,
+      entry: null,
+      guestName: trimmedName,
+    };
+  }
+
+  if (draft.attending === 'not_coming') {
+    return {
+      valid: errors.length === 0,
+      errors,
+      entry: {
+        attending: 'not_coming',
+        headcount: null,
+        guests: [],
+      },
+      guestName: trimmedName,
+    };
+  }
+
+  const targetHeadcount = clampRsvpHeadcount(
+    options.fixedHeadcount !== undefined ? options.fixedHeadcount : draft.headcount,
+    1
+  );
+  const resized = resizeGuestRsvpDrafts(draft.guests, targetHeadcount);
+  const normalizedGuests: GuestRsvpPreference[] = resized.map((g, idx) => {
+    const guestLabel = `Guest ${idx + 1}`;
+    if (!g.foodPreference) {
+      errors.push(`${guestLabel}: Please select Veg or Non-Veg.`);
+    }
+    if (!g.alcoholPreference) {
+      errors.push(`${guestLabel}: Please select Alcohol or Non-Alcohol.`);
+    } else if (g.alcoholPreference === 'alcohol' && !g.alcoholChoice) {
+      errors.push(`${guestLabel}: Please select an Alcohol type.`);
+    }
+    return normalizeGuestRsvpPreference({
+      foodPreference: g.foodPreference || null,
+      alcoholPreference: g.alcoholPreference || null,
+      alcoholChoice:
+        g.alcoholPreference === 'alcohol' ? g.alcoholChoice || null : null,
+    });
+  });
+
+  const normalized = normalizeMehendiRsvpEntry({
+    attending: 'coming',
+    headcount: targetHeadcount,
+    guests: normalizedGuests,
+  });
+
+  if (!normalized) {
+    errors.push('Please select a valid attendance response.');
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    entry: normalized,
+    guestName: trimmedName,
+  };
+}
+
+/**
+ * Expands all invitations invited to Mehendi/Cocktail into rows for the Studio
+ * Check RSVP view:
+ * - Strictly filters to invitations where `'mehendi-cocktail'` is in `eventIds`.
+ * - Each personalized invite produces 1 row (with its per-guest `entry.guests` list).
+ * - Each persistent generic invite expands every named submission in `rsvps` (or legacy `genericRsvps`)
+ *   into its own row tagged with `genericNickname` (`TMP_<nickname>`).
+ */
+export function buildMehendiRsvpRows(
+  invitations: InvitationRecord[]
+): MehendiRsvpRow[] {
+  const rows: MehendiRsvpRow[] = [];
+
+  for (const inv of invitations) {
+    if (!inv.eventIds.includes(MEHENDI_EVENT_ID)) continue;
+
+    if (inv.isGeneric) {
+      const trackingNickname = getGenericTrackingLabel(inv);
+      const genericEntries = getGenericInvitationRsvps(inv);
+      for (const item of genericEntries) {
+        rows.push({
+          rowKey: `${inv.slug}::${item.id}`,
+          source: 'generic',
+          slug: inv.slug,
+          genericEntryId: item.id,
+          genericNickname: trackingNickname,
+          side: inv.side,
+          guestName: item.guestName,
+          withFamily: true,
+          fixedGuestCount: 1,
+          guestLabels: [],
+          entry: {
+            attending: item.attending,
+            headcount: item.headcount,
+            guests: item.guests,
+          },
+          respondedAtMs: item.respondedAtMs,
+          sortTimestamp: item.respondedAtMs,
+        });
+      }
+      continue;
+    }
+
+    const mehendiEntry = normalizeMehendiRsvpEntry(
+      inv.rsvp?.byEvent?.[MEHENDI_EVENT_ID]
+    );
+    const respondedAtMs = mehendiEntry ? inv.rsvp?.respondedAtMs ?? 0 : 0;
+    const sortTimestamp =
+      respondedAtMs > 0 ? respondedAtMs : getInvitationSortTimestamp(inv);
+    const cleanedNames = normalizeGuestNames(inv.guestNames);
+
+    rows.push({
+      rowKey: inv.slug,
+      source: 'personal',
+      slug: inv.slug,
+      side: inv.side,
+      guestName: inv.displayGuestName,
+      withFamily: inv.withFamily,
+      fixedGuestCount: Math.max(1, cleanedNames.length),
+      guestLabels: cleanedNames,
+      entry: mehendiEntry,
+      respondedAtMs,
+      sortTimestamp,
+    });
+  }
+
+  rows.sort((a, b) => {
+    const aResponded = a.entry !== null ? 1 : 0;
+    const bResponded = b.entry !== null ? 1 : 0;
+    if (aResponded !== bResponded) return bResponded - aResponded;
+    const diff = b.sortTimestamp - a.sortTimestamp;
+    if (diff !== 0) return diff;
+    return a.guestName.localeCompare(b.guestName);
+  });
+
+  return rows;
+}
+
+export function filterMehendiRsvpRows(
+  rows: MehendiRsvpRow[],
+  searchQuery: string,
+  sideFilter: 'all' | GuestSide = 'all',
+  statusFilter: MehendiRsvpStatusFilter = 'all'
+): MehendiRsvpRow[] {
+  const q = searchQuery.trim().toLowerCase();
+
+  return rows.filter((row) => {
+    if (sideFilter !== 'all' && row.side !== sideFilter) {
+      return false;
+    }
+    if (statusFilter === 'coming' && row.entry?.attending !== 'coming') {
+      return false;
+    }
+    if (statusFilter === 'not_coming' && row.entry?.attending !== 'not_coming') {
+      return false;
+    }
+    if (statusFilter === 'pending' && row.entry !== null) {
+      return false;
+    }
+    if (!q) return true;
+    return (
+      row.guestName.toLowerCase().includes(q) ||
+      row.slug.toLowerCase().includes(q) ||
+      (row.genericNickname?.toLowerCase().includes(q) ?? false) ||
+      (row.genericNickname
+        ? formatGenericNicknameDisplay(row.genericNickname).toLowerCase().includes(q)
+        : false)
+    );
+  });
+}
+
+export interface MehendiRsvpSummaryCounts {
+  total: number;
+  /** Total individual guests confirmed coming across all per-guest entries. */
   coming: number;
-  totalHeadcount: number;
+  /** Number of invitations/submissions marked Coming. */
+  comingResponses: number;
   notComing: number;
   pending: number;
   veg: number;
   nonVeg: number;
   alcohol: number;
   noAlcohol: number;
+  alcoholChoices: Record<RsvpAlcoholChoice, number>;
 }
 
 /**
- * Builds initial per-event RSVP form drafts STRICTLY for the invited events of an invitation.
+ * Computes Mehendi/Cocktail RSVP summary counts across every individual guest row
+ * inside personalized and generic RSVP submissions.
  */
-export function buildInitialEventRsvpDrafts(
-  invitedEventIds: string[],
-  existingRsvp: InvitationRsvp | null
-): Record<string, EventRsvpDraft> {
-  const drafts: Record<string, EventRsvpDraft> = {};
-  const resolved = resolveInvitedEvents(invitedEventIds);
-  for (const ev of resolved) {
-    const entry = existingRsvp?.byEvent?.[ev.id];
-    if (!entry) {
-      drafts[ev.id] = {
-        attending: '',
-        headcount: '1',
-        foodPreference: '',
-        alcoholPreference: '',
-      };
-    } else {
-      drafts[ev.id] = {
-        attending: entry.attending,
-        headcount:
-          entry.attending === 'coming' && entry.headcount != null
-            ? String(entry.headcount)
-            : '1',
-        foodPreference: entry.attending === 'coming' ? entry.foodPreference ?? '' : '',
-        alcoholPreference:
-          entry.attending === 'coming' && eventSupportsAlcohol(ev.id)
-            ? entry.alcoholPreference ?? ''
-            : '',
-      };
-    }
-  }
-  return drafts;
-}
-
-/**
- * Validates and normalizes per-event RSVP drafts strictly for the invitation's applicable events.
- * - Headcount is editable ONLY when allowHeadcount is true (i.e. withFamily invitations); otherwise defaults to 1.
- * - Alcohol / No Alcohol applies ONLY to Mehendi/Cocktail (always null for all other events).
- * - Supports clearing any radio group; events with cleared attendance are omitted from byEvent.
- */
-export function validateAndNormalizePerEventRsvp(
-  invitedEventIds: string[],
-  drafts: Record<string, EventRsvpDraft>,
-  allowHeadcount = true
-): { valid: boolean; errors: string[]; byEvent: Record<string, EventRsvpEntry> } {
-  const errors: string[] = [];
-  const rawByEvent: Record<string, EventRsvpEntry> = {};
-  const resolved = resolveInvitedEvents(invitedEventIds);
-
-  for (const ev of resolved) {
-    const draft = drafts[ev.id];
-    if (!draft || draft.attending === '') {
-      continue;
-    }
-
-    if (draft.attending === 'not_coming') {
-      const normalizedEntry = normalizeEventRsvpEntry(ev.id, {
-        attending: 'not_coming',
-        headcount: null,
-        foodPreference: null,
-        alcoholPreference: null,
-      });
-      if (normalizedEntry) {
-        rawByEvent[ev.id] = normalizedEntry;
-      }
-      continue;
-    }
-
-    if (draft.attending === 'coming') {
-      let resolvedHeadcount = RSVP_HEADCOUNT_MIN;
-      if (allowHeadcount) {
-        const trimmedCount = draft.headcount.trim();
-        if (trimmedCount !== '') {
-          const isWholeNumber = /^\d+$/.test(trimmedCount);
-          const parsedCount = Number.parseInt(trimmedCount, 10);
-          if (
-            !isWholeNumber ||
-            !Number.isInteger(parsedCount) ||
-            parsedCount < RSVP_HEADCOUNT_MIN ||
-            parsedCount > RSVP_HEADCOUNT_MAX
-          ) {
-            errors.push(
-              `${ev.title}: Please enter a whole-number headcount between ${RSVP_HEADCOUNT_MIN} and ${RSVP_HEADCOUNT_MAX}.`
-            );
-            continue;
-          }
-          resolvedHeadcount = parsedCount;
-        }
-      }
-
-      const normalizedEntry = normalizeEventRsvpEntry(ev.id, {
-        attending: 'coming',
-        headcount: resolvedHeadcount,
-        foodPreference: draft.foodPreference,
-        alcoholPreference: draft.alcoholPreference,
-      });
-      if (normalizedEntry) {
-        rawByEvent[ev.id] = normalizedEntry;
-      }
-    }
-  }
-
-  return {
-    valid: errors.length === 0,
-    errors,
-    byEvent: normalizeRsvpByEvent(rawByEvent),
-  };
-}
-
-/**
- * Computes per-event RSVP attendance, total headcount, and catering/bar counts
- * strictly for applicable events (scoped to eventFilterId when a specific event is selected).
- */
-export function summarizePerEventRsvps(
-  invitations: InvitationRecord[],
-  eventFilterId = 'all'
-): RsvpSummaryCounts {
-  const summary: RsvpSummaryCounts = {
-    totalSlots: 0,
+export function summarizeMehendiRsvpRows(
+  rows: ReadonlyArray<MehendiRsvpRow>
+): MehendiRsvpSummaryCounts {
+  const summary: MehendiRsvpSummaryCounts = {
+    total: rows.length,
     coming: 0,
-    totalHeadcount: 0,
+    comingResponses: 0,
     notComing: 0,
     pending: 0,
     veg: 0,
     nonVeg: 0,
     alcohol: 0,
     noAlcohol: 0,
+    alcoholChoices: {
+      beer: 0,
+      whiskey: 0,
+      rum: 0,
+      wine: 0,
+      vodka: 0,
+      cocktails: 0,
+    },
   };
 
-  for (const inv of invitations) {
-    const applicableEvents = resolveInvitedEvents(inv.eventIds).filter(
-      (ev) => eventFilterId === 'all' || ev.id === eventFilterId
-    );
-    for (const ev of applicableEvents) {
-      summary.totalSlots += 1;
-      const entry = inv.rsvp?.byEvent?.[ev.id];
-      if (!entry) {
-        summary.pending += 1;
-        continue;
-      }
-      if (entry.attending === 'coming') {
-        const count =
-          inv.withFamily && typeof entry.headcount === 'number' && entry.headcount >= 1
-            ? entry.headcount
-            : 1;
-        summary.coming += 1;
-        summary.totalHeadcount += count;
-        if (entry.foodPreference === 'veg') summary.veg += count;
-        else if (entry.foodPreference === 'non_veg') summary.nonVeg += count;
+  for (const row of rows) {
+    const entry = row.entry;
+    if (!entry) {
+      summary.pending += 1;
+      continue;
+    }
+    if (entry.attending === 'coming') {
+      summary.comingResponses += 1;
+      const guestList =
+        entry.guests.length > 0
+          ? entry.guests
+          : Array.from(
+              { length: clampRsvpHeadcount(entry.headcount, 1) },
+              () => ({
+                foodPreference: null,
+                alcoholPreference: null,
+                alcoholChoice: null,
+              })
+            );
+      summary.coming += guestList.length;
 
-        if (eventSupportsAlcohol(ev.id)) {
-          if (entry.alcoholPreference === 'alcohol') summary.alcohol += count;
-          else if (entry.alcoholPreference === 'no_alcohol') summary.noAlcohol += count;
+      for (const guest of guestList) {
+        if (guest.foodPreference === 'veg') summary.veg += 1;
+        else if (guest.foodPreference === 'non_veg') summary.nonVeg += 1;
+
+        if (guest.alcoholPreference === 'alcohol') {
+          summary.alcohol += 1;
+          if (guest.alcoholChoice) {
+            summary.alcoholChoices[guest.alcoholChoice] += 1;
+          }
+        } else if (guest.alcoholPreference === 'no_alcohol') {
+          summary.noAlcohol += 1;
         }
-      } else if (entry.attending === 'not_coming') {
-        summary.notComing += 1;
-      } else {
-        summary.pending += 1;
       }
+    } else if (entry.attending === 'not_coming') {
+      summary.notComing += 1;
+    } else {
+      summary.pending += 1;
     }
   }
 
   return summary;
 }
 
-export function formatEventAttendanceLabel(entry?: EventRsvpEntry): string {
+export function formatEventAttendanceLabel(entry?: EventRsvpEntry | null): string {
   if (!entry) return 'Pending';
   return entry.attending === 'coming' ? 'Coming' : 'Not Coming';
 }
 
-export function formatEventHeadcountLabel(
-  entry?: EventRsvpEntry,
-  withFamily = true
-): string {
-  if (!entry || entry.attending !== 'coming') return '—';
-  if (!withFamily) return '1';
-  return entry.headcount != null ? String(entry.headcount) : '1';
+export function formatGuestFoodLabel(guest?: GuestRsvpPreference | null): string {
+  if (!guest || !guest.foodPreference) return '—';
+  return guest.foodPreference === 'veg' ? 'Veg' : 'Non-Veg';
 }
 
-export function formatEventFoodLabel(entry?: EventRsvpEntry): string {
-  if (!entry || entry.attending !== 'coming' || !entry.foodPreference) return '—';
-  return entry.foodPreference === 'veg' ? 'Veg' : 'Non-Veg';
+export function formatGuestAlcoholLabel(guest?: GuestRsvpPreference | null): string {
+  if (!guest || !guest.alcoholPreference) return '—';
+  return guest.alcoholPreference === 'alcohol' ? 'Alcohol' : 'Non-Alcohol';
 }
 
-export function formatEventAlcoholLabel(
-  entry?: EventRsvpEntry,
-  eventId: string = ALCOHOL_ENABLED_EVENT_ID
+export function formatGuestAlcoholChoiceLabel(
+  guest?: GuestRsvpPreference | null
 ): string {
-  if (!eventSupportsAlcohol(eventId)) return '—';
-  if (!entry || entry.attending !== 'coming' || !entry.alcoholPreference) return '—';
-  return entry.alcoholPreference === 'alcohol' ? 'Alcohol' : 'No Alcohol';
+  if (!guest || guest.alcoholPreference !== 'alcohol' || !guest.alcoholChoice) {
+    return '—';
+  }
+  const found = RSVP_ALCOHOL_CHOICES.find((opt) => opt.value === guest.alcoholChoice);
+  return found ? found.label : '—';
+}
+
+export function formatEventFoodLabel(entry?: EventRsvpEntry | null): string {
+  if (!entry || entry.attending !== 'coming' || entry.guests.length === 0) return '—';
+  if (entry.guests.length === 1) {
+    return formatGuestFoodLabel(entry.guests[0]);
+  }
+  let veg = 0;
+  let nonVeg = 0;
+  for (const g of entry.guests) {
+    if (g.foodPreference === 'veg') veg += 1;
+    else if (g.foodPreference === 'non_veg') nonVeg += 1;
+  }
+  const parts: string[] = [];
+  if (veg > 0) parts.push(`${veg} Veg`);
+  if (nonVeg > 0) parts.push(`${nonVeg} Non-Veg`);
+  return parts.length > 0 ? parts.join(', ') : '—';
+}
+
+export function formatEventAlcoholLabel(entry?: EventRsvpEntry | null): string {
+  if (!entry || entry.attending !== 'coming' || entry.guests.length === 0) return '—';
+  if (entry.guests.length === 1) {
+    return formatGuestAlcoholLabel(entry.guests[0]);
+  }
+  let alcohol = 0;
+  let nonAlcohol = 0;
+  for (const g of entry.guests) {
+    if (g.alcoholPreference === 'alcohol') alcohol += 1;
+    else if (g.alcoholPreference === 'no_alcohol') nonAlcohol += 1;
+  }
+  const parts: string[] = [];
+  if (alcohol > 0) parts.push(`${alcohol} Alcohol`);
+  if (nonAlcohol > 0) parts.push(`${nonAlcohol} Non-Alcohol`);
+  return parts.length > 0 ? parts.join(', ') : '—';
+}
+
+export function formatAlcoholChoiceLabel(entry?: EventRsvpEntry | null): string {
+  if (!entry || entry.attending !== 'coming' || entry.guests.length === 0) return '—';
+  if (entry.guests.length === 1) {
+    return formatGuestAlcoholChoiceLabel(entry.guests[0]);
+  }
+  const counts = new Map<RsvpAlcoholChoice, number>();
+  for (const g of entry.guests) {
+    if (g.alcoholPreference === 'alcohol' && g.alcoholChoice) {
+      counts.set(g.alcoholChoice, (counts.get(g.alcoholChoice) ?? 0) + 1);
+    }
+  }
+  if (counts.size === 0) return '—';
+  return RSVP_ALCOHOL_CHOICES.filter((opt) => counts.has(opt.value))
+    .map((opt) => `${counts.get(opt.value)} ${opt.label}`)
+    .join(', ');
 }

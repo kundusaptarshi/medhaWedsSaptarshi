@@ -352,6 +352,84 @@
   will-change: transform, opacity;
 }
 
+@keyframes sealPulseBulge {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.animate-seal-pulse-bulge {
+  animation: sealPulseBulge 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes scrollPromptBounce {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, 6px, 0);
+  }
+}
+
+.animate-scroll-prompt-bounce {
+  animation: scrollPromptBounce 1.85s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes pullRopeTug {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(0, 8px, 0);
+  }
+  36% {
+    transform: translate3d(0, 1px, 0);
+  }
+  52% {
+    transform: translate3d(0, 5px, 0);
+  }
+  70% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-pull-rope-tug {
+  animation: pullRopeTug 2.75s cubic-bezier(0.37, 0, 0.25, 1) infinite;
+  will-change: transform;
+}
+
+@keyframes rollRopeUp {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(0, -6px, 0);
+  }
+  36% {
+    transform: translate3d(0, -1px, 0);
+  }
+  52% {
+    transform: translate3d(0, -4px, 0);
+  }
+  70% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-roll-rope-up {
+  animation: rollRopeUp 2.75s cubic-bezier(0.37, 0, 0.25, 1) infinite;
+  will-change: transform;
+}
+
 @keyframes figureStandGroom {
   0%,
   100% {

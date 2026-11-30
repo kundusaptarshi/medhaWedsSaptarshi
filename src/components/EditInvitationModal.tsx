@@ -3,9 +3,15 @@ import { Plus, Save, X } from 'lucide-react';
 import { formatFirestoreUserMessage } from '../firebase';
 import type { GuestSide, InvitationRecord, WeddingEvent } from '../types';
 import {
+  BLUEPRINT_LIMITS,
   buildBrandedDisplayPath,
+  formatGenericNickname,
   formatGuestDisplayName,
+  GENERIC_NICKNAME_PREFIX,
+  getGenericTrackingLabel,
   normalizeGuestNames,
+  stripGenericNicknamePrefix,
+  validateGenericInvitationDraft,
   validateInvitationDraft,
 } from '../utils/invitationLogic';
 
@@ -19,7 +25,8 @@ interface EditInvitationModalProps {
     side: GuestSide,
     guestNames: string[],
     withFamily: boolean,
-    eventIds: string[]
+    eventIds: string[],
+    genericNickname?: string
   ) => Promise<void>;
 }
 
@@ -32,6 +39,7 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
 }) => {
   const [side, setSide] = useState<GuestSide>('bride');
   const [guestNames, setGuestNames] = useState<string[]>(['']);
+  const [genericNickname, setGenericNickname] = useState('');
   const [withFamily, setWithFamily] = useState(false);
   const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
@@ -39,12 +47,21 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
   useEffect(() => {
     if (!invitation) return;
     setSide(invitation.side);
-    setGuestNames(
-      invitation.guestNames.length > 0
-        ? [...invitation.guestNames]
-        : [invitation.displayGuestName]
-    );
-    setWithFamily(invitation.withFamily);
+    if (invitation.isGeneric) {
+      setGenericNickname(
+        stripGenericNicknamePrefix(getGenericTrackingLabel(invitation))
+      );
+      setGuestNames(['']);
+      setWithFamily(false);
+    } else {
+      setGenericNickname('');
+      setGuestNames(
+        invitation.guestNames.length > 0
+          ? [...invitation.guestNames]
+          : [invitation.displayGuestName]
+      );
+      setWithFamily(invitation.withFamily);
+    }
     setSelectedEventIds([...invitation.eventIds]);
     setValidationErrors([]);
   }, [invitation]);
@@ -62,9 +79,15 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
 
   if (!invitation) return null;
 
+  const isGeneric = Boolean(invitation.isGeneric);
   const allSelected =
     events.length > 0 && events.every((ev) => selectedEventIds.includes(ev.id));
-  const formattedPreview = formatGuestDisplayName(guestNames, withFamily);
+  const formattedPreview = !isGeneric
+    ? formatGuestDisplayName(guestNames, withFamily)
+    : '';
+  const formattedTrackingNickname = isGeneric
+    ? formatGenericNickname(genericNickname)
+    : '';
 
   const handleGuestNameChange = (index: number, value: string) => {
     setGuestNames((prev) => prev.map((n, i) => (i === index ? value : n)));
@@ -97,6 +120,38 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const validEventIds = selectedEventIds.filter((id) =>
+      events.some((ev) => ev.id === id)
+    );
+
+    if (isGeneric) {
+      const validation = validateGenericInvitationDraft(
+        side,
+        genericNickname,
+        validEventIds
+      );
+      if (!validation.valid) {
+        setValidationErrors(validation.errors);
+        return;
+      }
+      setValidationErrors([]);
+      try {
+        await onSave(
+          invitation.slug,
+          side,
+          [],
+          false,
+          validEventIds,
+          genericNickname
+        );
+      } catch (err) {
+        setValidationErrors([
+          formatFirestoreUserMessage(err, 'Unable to save invitation changes.'),
+        ]);
+      }
+      return;
+    }
+
     const validation = validateInvitationDraft(
       side,
       guestNames,
@@ -110,9 +165,6 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
 
     setValidationErrors([]);
     const cleanNames = normalizeGuestNames(guestNames);
-    const validEventIds = selectedEventIds.filter((id) =>
-      events.some((ev) => ev.id === id)
-    );
 
     try {
       await onSave(invitation.slug, side, cleanNames, withFamily, validEventIds);
@@ -144,10 +196,12 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
               id="edit-invitation-title"
               className="font-editorial text-3xl leading-tight font-medium text-[#231618]"
             >
-              Edit invitation
+              {isGeneric ? 'Edit generic invitation' : 'Edit invitation'}
             </h2>
             <p className="mt-1 text-xs text-[#6B5457]">
-              Update guest side, names, or celebrations. The permanent URL and QR code stay unchanged.
+              {isGeneric
+                ? 'Update guest side, tracking nickname, or celebrations. The permanent URL and QR code stay unchanged.'
+                : 'Update guest side, names, or celebrations. The permanent URL and QR code stay unchanged.'}
             </p>
           </div>
         </div>
@@ -205,72 +259,105 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
             </div>
           </fieldset>
 
-          {/* 2. Guest Names + Add another name + With family */}
-          <div>
-            <label
-              htmlFor="edit-guest-name-0"
-              className="block text-sm font-semibold text-[#231618] mb-2"
-            >
-              Guest names
-            </label>
-            <div className="space-y-2">
-              {guestNames.map((name, idx) => (
-                <div key={idx} className="flex items-center gap-2">
-                  <input
-                    id={`edit-guest-name-${idx}`}
-                    type="text"
-                    value={name}
-                    onChange={(e) => handleGuestNameChange(idx, e.target.value)}
-                    placeholder={
-                      idx === 0 ? 'e.g. Mr. & Mrs. Sourav Sen' : 'e.g. Priya Sen'
-                    }
-                    maxLength={120}
-                    aria-label={`Edit guest name ${idx + 1}`}
-                    className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3.5 py-2 text-sm text-[#231618] placeholder:text-[#9A8588] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 transition-colors"
-                  />
-                  {guestNames.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveGuestName(idx)}
-                      aria-label={`Remove edit guest name ${idx + 1}`}
-                      className="p-2 rounded-lg border border-[#E6D194] text-[#7A6265] hover:text-[#9E2A2B] hover:border-[#9E2A2B]/40 transition-colors cursor-pointer shrink-0"
-                    >
-                      <X className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-2.5 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={handleAddGuestName}
-                disabled={guestNames.length >= 20}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3 py-1.5 text-xs font-medium text-[#231618] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+          {/* 2. Generic Nickname OR Personalized Guest Names */}
+          {isGeneric ? (
+            <div>
+              <label
+                htmlFor="edit-generic-nickname"
+                className="block text-sm font-semibold text-[#231618] mb-2"
               >
-                <Plus className="w-3.5 h-3.5 text-[#7F1924]" aria-hidden="true" />
-                Add another name
-              </button>
-
-              <label className="inline-flex items-center gap-2 rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3 py-1.5 text-xs font-medium text-[#231618] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] transition-colors cursor-pointer select-none whitespace-nowrap">
-                <input
-                  type="checkbox"
-                  checked={withFamily}
-                  onChange={(e) => setWithFamily(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-[#CBB79C] accent-[#9E2A2B] cursor-pointer"
-                />
-                <span>With family</span>
+                Nickname <span className="text-[#9E2A2B]">*</span>
               </label>
-            </div>
-
-            {formattedPreview && (
-              <p className="mt-2 text-xs text-[#7A6265] truncate">
-                Displays as:{' '}
-                <span className="font-medium text-[#4D0A14]">{formattedPreview}</span>
+              <input
+                id="edit-generic-nickname"
+                type="text"
+                required
+                value={genericNickname}
+                onChange={(e) => {
+                  setGenericNickname(e.target.value);
+                  if (validationErrors.length > 0) setValidationErrors([]);
+                }}
+                placeholder="e.g. OfficeFriends"
+                maxLength={
+                  BLUEPRINT_LIMITS.NICKNAME_MAX - GENERIC_NICKNAME_PREFIX.length
+                }
+                className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3.5 py-2 text-sm text-[#231618] placeholder:text-[#9A8588] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 transition-colors"
+              />
+              <p className="mt-1.5 text-xs text-[#7A6265]">
+                Stored internally as{' '}
+                <span className="font-mono font-medium text-[#4D0A14]">
+                  {formattedTrackingNickname || 'TMP_<nickname>'}
+                </span>{' '}
+                (never displayed to guests).
               </p>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div>
+              <label
+                htmlFor="edit-guest-name-0"
+                className="block text-sm font-semibold text-[#231618] mb-2"
+              >
+                Guest names
+              </label>
+              <div className="space-y-2">
+                {guestNames.map((name, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <input
+                      id={`edit-guest-name-${idx}`}
+                      type="text"
+                      value={name}
+                      onChange={(e) => handleGuestNameChange(idx, e.target.value)}
+                      placeholder={
+                        idx === 0 ? 'e.g. Mr. & Mrs. Sourav Sen' : 'e.g. Priya Sen'
+                      }
+                      maxLength={120}
+                      aria-label={`Edit guest name ${idx + 1}`}
+                      className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3.5 py-2 text-sm text-[#231618] placeholder:text-[#9A8588] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 transition-colors"
+                    />
+                    {guestNames.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveGuestName(idx)}
+                        aria-label={`Remove edit guest name ${idx + 1}`}
+                        className="p-2 rounded-lg border border-[#E6D194] text-[#7A6265] hover:text-[#9E2A2B] hover:border-[#9E2A2B]/40 transition-colors cursor-pointer shrink-0"
+                      >
+                        <X className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleAddGuestName}
+                  disabled={guestNames.length >= 20}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3 py-1.5 text-xs font-medium text-[#231618] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#7F1924]" aria-hidden="true" />
+                  Add another name
+                </button>
+
+                <label className="inline-flex items-center gap-2 rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3 py-1.5 text-xs font-medium text-[#231618] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] transition-colors cursor-pointer select-none whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    checked={withFamily}
+                    onChange={(e) => setWithFamily(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-[#CBB79C] accent-[#9E2A2B] cursor-pointer"
+                  />
+                  <span>With family</span>
+                </label>
+              </div>
+
+              {formattedPreview && (
+                <p className="mt-2 text-xs text-[#7A6265] truncate">
+                  Displays as:{' '}
+                  <span className="font-medium text-[#4D0A14]">{formattedPreview}</span>
+                </p>
+              )}
+            </div>
+          )}
 
           {/* 3. Fixed Wedding Events */}
           <div>

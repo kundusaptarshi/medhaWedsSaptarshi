@@ -6,14 +6,17 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ClipboardCheck,
   Info,
   MapPinOff,
   Navigation,
   Phone,
-  RotateCcw,
-  Send,
 } from 'lucide-react';
 import { FAMILY_CONTACTS, type FamilyKey } from '../data/familyContacts';
+import {
+  INVITATION_PAGE_TITLE,
+  InvalidInviteScreen,
+} from './InvalidInviteScreen';
 import {
   ALL_WEDDING_EVENT_DETAILS,
   resolveEventDetails,
@@ -21,23 +24,19 @@ import {
 import { formatFirestoreUserMessage } from '../firebase';
 import {
   fetchPublicInvitationWithEvents,
+  submitGenericInvitationRsvp,
   submitInvitationRsvp,
 } from '../services/studioStore';
 import type {
-  EventRsvpDraft,
+  EventRsvpEntry,
   InvitationRecord,
   InviteSideMode,
-  RsvpAlcoholPreference,
-  RsvpAttendance,
-  RsvpFoodPreference,
 } from '../types';
 import {
-  buildInitialEventRsvpDrafts,
-  eventSupportsAlcohol,
+  generateGenericRsvpId,
+  isMehendiCocktailEvent,
+  MEHENDI_EVENT_ID,
   parseGenericInviteParams,
-  RSVP_HEADCOUNT_MAX,
-  RSVP_HEADCOUNT_MIN,
-  validateAndNormalizePerEventRsvp,
 } from '../utils/invitationLogic';
 import {
   collectInviteVideoUrls,
@@ -61,8 +60,10 @@ import {
   createInitialWheelGestureState,
   evaluateTouchNavigation,
   evaluateWheelNavigation,
+  getAdjacentSceneIndex,
   getEffectiveSceneScrollBoundary,
   getSceneScrollBoundary,
+  getScrollRopeVisibility,
   type WheelGestureState,
 } from '../utils/cascadeDeck';
 import {
@@ -92,6 +93,7 @@ import {
   RIYAN_WELCOME_FIGURE_SRC,
   SacredYagyaBonfire,
 } from './InviteIllustrations';
+import { MehendiRsvpModal } from './MehendiRsvpModal';
 import { RevealFromSide } from './ScrollReveal';
 import { StoryYearCarousel } from './StoryYearCarousel';
 import { StudioFloatingSparkles } from './StudioFloatingSparkles';
@@ -115,24 +117,14 @@ interface GuestInviteViewProps {
   onBackToStudio?: () => void;
 }
 
-const EMPTY_DRAFT: EventRsvpDraft = {
-  attending: '',
-  headcount: '1',
-  foodPreference: '',
-  alcoholPreference: '',
-};
-
 /**
  * Full luxury wedding invitation experience:
  * 1. Interactive royal maroon velvet curtains with crimson wax seal ("TAP THE SEAL TO OPEN")
  * 2. Royal maroon hero with rotating gold Alpana mandala, couple lockup & 11 · 02 · 2027
  * 3. "Us Through The Years" horizontal 2019–2026 image carousel with year header flanked by Groom & Bride figures
- * 4. Alternating vertical celebration timeline ("Join us for these moments")
- *    with bespoke cultural SVG medallions, Directions & Save the Date (.ics)
+ * 4. Editorial celebration showcase ("The Celebrations") with dedicated Mehendi/Cocktail RSVP modal
  * 5. Live Royal Maroon Countdown banner with invited-event selector
- * 6. Full-width RSVP button opening a modal dialog (invited events only, conditional headcount,
- *    and alcohol choice strictly on Mehendi/Cocktail)
- * 7. Heartfelt closing blessing footer + always-floating top-right Gramophone music toggle
+ * 6. Heartfelt closing blessing & family portrait + always-floating top-right Gramophone music toggle
  */
 export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
   slug,
@@ -208,7 +200,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     string | null
   >(null);
 
-  // Per-event RSVP dialog, Event Details dialog, & Family Contact modal state
+  // Mehendi/Cocktail RSVP dialog, Event Details dialog, & Family Contact modal state
   const [rsvpDialogOpen, setRsvpDialogOpen] = useState(false);
   const [knowMoreEventId, setKnowMoreEventId] = useState<string | null>(null);
   const [activeContactFamily, setActiveContactFamily] =
@@ -217,7 +209,6 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     () => eventDetails.find((ev) => ev.id === knowMoreEventId) ?? null,
     [eventDetails, knowMoreEventId]
   );
-  const [eventDrafts, setEventDrafts] = useState<Record<string, EventRsvpDraft>>({});
   const [rsvpErrors, setRsvpErrors] = useState<string[]>([]);
   const [submittingRsvp, setSubmittingRsvp] = useState(false);
   const [rsvpSavedMessage, setRsvpSavedMessage] = useState<string | null>(null);
@@ -257,16 +248,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     }
   }, [activeSceneIndex, eventDetails.length]);
 
-  useEffect(() => {
-    if (!rsvpDialogOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submittingRsvp) {
-        setRsvpDialogOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [rsvpDialogOpen, submittingRsvp]);
+
 
   // Lock outer document scroll while the full-viewport invitation stage is active
   // so scroll intensity never causes runaway document momentum or skips views
@@ -335,8 +317,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
         updatedAtMs: Date.now(),
       });
       setInvitedEventIds(allIds);
-      setEventDrafts(buildInitialEventRsvpDrafts(allIds, null));
-      document.title = 'Medha Weds Saptarshi — Wedding Invitation';
+      document.title = INVITATION_PAGE_TITLE;
       markReadyAfterSealLogo();
       return () => {
         active = false;
@@ -375,8 +356,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
         updatedAtMs: Date.now(),
       });
       setInvitedEventIds(effectiveEventIds);
-      setEventDrafts({});
-      document.title = 'Wedding Invitation — Medha Weds Saptarshi';
+      document.title = INVITATION_PAGE_TITLE;
       markReadyAfterSealLogo();
       return () => {
         active = false;
@@ -408,18 +388,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
         setActiveSide(effectiveMode);
         setInvitation(result.invitation);
         setInvitedEventIds(result.invitation.eventIds);
-        if (result.invitation.isGeneric) {
-          setEventDrafts({});
-          document.title = 'Wedding Invitation — Medha Weds Saptarshi';
-        } else {
-          setEventDrafts(
-            buildInitialEventRsvpDrafts(
-              result.invitation.eventIds,
-              result.invitation.rsvp
-            )
-          );
-          document.title = `${result.invitation.displayGuestName} — Medha Weds Saptarshi`;
-        }
+        document.title = INVITATION_PAGE_TITLE;
         setStatus('ready');
       })
       .catch(() => {
@@ -927,96 +896,63 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     activeContactFamily,
   ]);
 
-  const updateEventDraft = (
-    eventId: string,
-    updater: (current: EventRsvpDraft) => EventRsvpDraft
-  ) => {
-    setEventDrafts((prev) => ({
-      ...prev,
-      [eventId]: updater(prev[eventId] ?? { ...EMPTY_DRAFT }),
-    }));
-    setRsvpErrors([]);
-    setRsvpSavedMessage(null);
-  };
-
-  const handleToggleAttendance = (eventId: string, option: RsvpAttendance) => {
-    updateEventDraft(eventId, (cur) => {
-      if (cur.attending === option) {
-        return { ...EMPTY_DRAFT };
-      }
-      if (option === 'not_coming') {
-        return {
-          attending: 'not_coming',
-          headcount: '1',
-          foodPreference: '',
-          alcoholPreference: '',
-        };
-      }
-      return {
-        ...cur,
-        attending: 'coming',
-        headcount: cur.headcount.trim() || '1',
-      };
-    });
-  };
-
-  const handleToggleFood = (eventId: string, option: RsvpFoodPreference) => {
-    updateEventDraft(eventId, (cur) => ({
-      ...cur,
-      foodPreference: cur.foodPreference === option ? '' : option,
-    }));
-  };
-
-  const handleToggleAlcohol = (eventId: string, option: RsvpAlcoholPreference) => {
-    updateEventDraft(eventId, (cur) => ({
-      ...cur,
-      alcoholPreference: cur.alcoholPreference === option ? '' : option,
-    }));
-  };
-
-  const handleClearEvent = (eventId: string) => {
-    updateEventDraft(eventId, () => ({ ...EMPTY_DRAFT }));
-  };
-
-  const handleOpenRsvpDialog = () => {
-    if (!invitation || isGeneric) return;
-    setEventDrafts(
-      buildInitialEventRsvpDrafts(invitation.eventIds, invitation.rsvp)
-    );
+  const handleOpenMehendiRsvp = () => {
+    if (!invitation) return;
     setRsvpErrors([]);
     setRsvpDialogOpen(true);
   };
 
-  const handleSubmitRsvp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!invitation || isGeneric) return;
-
-    const validation = validateAndNormalizePerEventRsvp(
-      invitation.eventIds,
-      eventDrafts,
-      invitation.withFamily
-    );
-    if (!validation.valid) {
-      setRsvpErrors(validation.errors);
-      return;
-    }
+  const handleSubmitMehendiRsvp = async ({
+    guestName,
+    entry,
+  }: {
+    guestName: string;
+    entry: EventRsvpEntry | null;
+  }) => {
+    if (!invitation) return;
 
     if (isReferencePreview) {
-      const hasResponses = Object.keys(validation.byEvent).length > 0;
       setInvitation((prev) =>
         prev
           ? {
               ...prev,
-              rsvp: hasResponses
-                ? { byEvent: validation.byEvent, respondedAtMs: Date.now() }
+              rsvp: entry
+                ? {
+                    byEvent: { [MEHENDI_EVENT_ID]: entry },
+                    respondedAtMs: Date.now(),
+                  }
                 : null,
             }
           : prev
       );
       setRsvpSavedMessage(
-        hasResponses
-          ? 'Preview mode: your per-event RSVP selections are ready. Live saving is active on every personalized guest link.'
-          : 'Preview mode: your RSVP selections have been cleared.'
+        entry
+          ? 'Preview mode: your Mehendi/Cocktail RSVP is ready. Live saving is active on guest links.'
+          : 'Preview mode: your Mehendi/Cocktail RSVP has been cleared.'
+      );
+      setRsvpDialogOpen(false);
+      return;
+    }
+
+    if (isLegacyGenericRoute) {
+      if (entry) {
+        const previewEntry = {
+          id: generateGenericRsvpId(),
+          guestName,
+          ...entry,
+          respondedAtMs: Math.floor(Date.now()),
+        };
+        setInvitation((prev) =>
+          prev
+            ? {
+                ...prev,
+                rsvps: [...(prev.rsvps ?? []), previewEntry],
+              }
+            : prev
+        );
+      }
+      setRsvpSavedMessage(
+        `Preview mode: thank you, ${guestName}! Live saving is active on generated generic invite links.`
       );
       setRsvpDialogOpen(false);
       return;
@@ -1026,18 +962,40 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     setSubmittingRsvp(true);
     setRsvpSavedMessage(null);
     try {
-      const savedRsvp = await submitInvitationRsvp(
-        invitation.slug,
-        validation.byEvent
-      );
-      setInvitation((prev) => (prev ? { ...prev, rsvp: savedRsvp } : prev));
-      setEventDrafts(buildInitialEventRsvpDrafts(invitation.eventIds, savedRsvp));
-      setRsvpSavedMessage(
-        savedRsvp
-          ? 'Thank you! Your RSVP has been recorded. You may update your response anytime.'
-          : 'Your RSVP selections have been cleared.'
-      );
-      setRsvpDialogOpen(false);
+      if (isGeneric) {
+        if (!entry) {
+          setRsvpErrors([
+            'Please select whether you are Coming or Not Coming.',
+          ]);
+          return;
+        }
+        const savedEntry = await submitGenericInvitationRsvp(
+          invitation.slug,
+          guestName,
+          entry
+        );
+        setInvitation((prev) =>
+          prev
+            ? {
+                ...prev,
+                rsvps: [...(prev.rsvps ?? []), savedEntry],
+              }
+            : prev
+        );
+        setRsvpSavedMessage(
+          `Thank you, ${savedEntry.guestName}! Your Mehendi/Cocktail RSVP has been recorded.`
+        );
+        setRsvpDialogOpen(false);
+      } else {
+        const savedRsvp = await submitInvitationRsvp(invitation.slug, entry);
+        setInvitation((prev) => (prev ? { ...prev, rsvp: savedRsvp } : prev));
+        setRsvpSavedMessage(
+          savedRsvp
+            ? 'Thank you! Your Mehendi/Cocktail RSVP has been recorded.'
+            : 'Your Mehendi/Cocktail RSVP has been cleared.'
+        );
+        setRsvpDialogOpen(false);
+      }
     } catch (err) {
       setRsvpErrors([
         formatFirestoreUserMessage(
@@ -1065,22 +1023,9 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
 
   if (status === 'not-found' || status === 'error' || !invitation) {
     return (
-      <div className="min-h-screen bg-[#FDF3D0] flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-2xl bg-[#FFF9E2] border border-[#E6D194] p-8 text-center">
-          <p className="text-[11px] font-medium tracking-[0.26em] uppercase text-[#9E2A2B]">
-            Wedding Invitation
-          </p>
-          <h1 className="mt-2 font-editorial text-3xl font-medium text-[#4D0A14]">
-            Medha Weds Saptarshi
-          </h1>
-          <AlpanaDivider className="w-40 mx-auto my-4 text-[#C89D54]" />
-          <p className="text-sm text-[#4C373A] leading-relaxed">
-            {status === 'error'
-              ? 'We could not load this invitation right now. Please refresh or try again shortly.'
-              : 'This invitation link is no longer active or could not be found.'}
-          </p>
-        </div>
-      </div>
+      <InvalidInviteScreen
+        reason={status === 'error' ? 'error' : 'not-found'}
+      />
     );
   }
 
@@ -1089,9 +1034,10 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
       ? invitation.displayGuestName
       : 'Our Dear Guest';
 
-  const hasSavedRsvp = Boolean(
-    invitation.rsvp && Object.keys(invitation.rsvp.byEvent).length > 0
-  );
+  const mehendiEntry = invitation.rsvp?.byEvent?.[MEHENDI_EVENT_ID] ?? null;
+  const hasSavedMehendiRsvp = !isGeneric && Boolean(mehendiEntry);
+  const mehendiEventDetail =
+    eventDetails.find((ev) => isMehendiCocktailEvent(ev.id)) ?? null;
 
   const activeSceneMeta = cinemaScenes[activeSceneIndex] ?? cinemaScenes[0];
   const activeSectionId = activeSceneMeta?.chapterId ?? 'hero';
@@ -1154,12 +1100,12 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
         autoStart={autostart}
       />
 
-      {/* Discreet Right-Edge Section Progress Rail with Editorial Hover Labels */}
+      {/* Discreet Left-Edge Section Progress Rail with Editorial Hover Labels */}
       {sealRemoved && cascadeSections.length > 1 && (
         <nav
           aria-label="Invitation sections"
           data-testid="cascade-progress-rail"
-          className="fixed right-3 sm:right-5 top-1/2 -translate-y-1/2 z-[55] hidden sm:flex flex-col items-end gap-2.5"
+          className="fixed left-3 sm:left-5 top-1/2 -translate-y-1/2 z-[55] hidden sm:flex flex-col items-start gap-2.5"
         >
           {cascadeSections.map((section) => {
             const isActive = section.id === activeSectionId;
@@ -1171,17 +1117,8 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                 aria-label={`Go to ${section.label}`}
                 aria-current={isActive ? 'step' : undefined}
                 title={section.label}
-                className="group relative flex items-center justify-end gap-2.5 h-6 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B] rounded-full"
+                className="group relative flex items-center justify-start gap-2.5 h-6 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B] rounded-full"
               >
-                <span
-                  className={`pointer-events-none select-none rounded-sm px-2 py-0.5 text-[10px] font-medium tracking-[0.18em] uppercase whitespace-nowrap opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 ${
-                    isActiveMaroon
-                      ? 'bg-[#2E050A]/85 text-[#FAF5EC] border border-[#DFBE7B]/35'
-                      : 'bg-[#FFF9E2]/95 text-[#4D0A14] border border-[#E6D194]'
-                  }`}
-                >
-                  {section.label}
-                </span>
                 <span className="flex items-center justify-center w-4">
                   <span
                     className={`block rounded-full transition-all duration-300 ${
@@ -1195,11 +1132,300 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                     }`}
                   />
                 </span>
+                <span
+                  className={`pointer-events-none select-none rounded-sm px-2 py-0.5 text-[10px] font-medium tracking-[0.18em] uppercase whitespace-nowrap opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 ${
+                    isActiveMaroon
+                      ? 'bg-[#2E050A]/85 text-[#FAF5EC] border border-[#DFBE7B]/35'
+                      : 'bg-[#FFF9E2]/95 text-[#4D0A14] border border-[#E6D194]'
+                  }`}
+                >
+                  {section.label}
+                </span>
               </button>
             );
           })}
         </nav>
       )}
+
+      {/* Middle-Right Stylized Scroll Ropes: Fixed Top Slot (Scroll Up Roll) + Fixed Bottom Slot (Scroll Down Pull Rope) */}
+      {(() => {
+        const ropeVisibility = getScrollRopeVisibility(
+          activeSceneIndex,
+          cinemaScenes.length,
+          sealRemoved
+        );
+        if (!ropeVisibility.showUp && !ropeVisibility.showDown) return null;
+
+        return (
+          <div
+            data-testid="section-scroll-ropes"
+            className="fixed right-1 sm:right-4 top-1/2 -translate-y-1/2 z-[56] w-[108px] sm:w-[130px] grid grid-rows-[114px_132px] sm:grid-rows-[126px_146px] gap-2.5 sm:gap-3.5 justify-items-center items-center pointer-events-none"
+          >
+            {/* Fixed Top Slot: Scroll Up Coiled Roll Rope (hidden on first section without shifting Down rope) */}
+            <div
+              data-testid="section-scroll-up-slot"
+              className="row-start-1 w-full h-full flex items-center justify-center"
+            >
+              {ropeVisibility.showUp && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    jumpToSceneIndex(
+                      getAdjacentSceneIndex(activeSceneIndex, cinemaScenes.length, 'up')
+                    )
+                  }
+                  data-testid="section-scroll-up-prompt"
+                  aria-label="Scroll Up to previous section"
+                  title="Scroll Up to previous section"
+                  className="pointer-events-auto group flex flex-col items-center cursor-pointer select-none px-1 py-1 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="animate-roll-rope-up flex flex-col items-center"
+                  >
+                    <span className="flex flex-col items-center transition-transform duration-200 group-hover:-translate-y-1.5 group-active:-translate-y-2.5">
+                      {/* Clear "Scroll Up" Tag Above Coiled Roll */}
+                      <span
+                        className={`mb-1 inline-flex items-center gap-0.5 rounded-md border px-1.5 sm:px-2 py-0.5 text-[8px] sm:text-[9px] font-semibold tracking-[0.11em] sm:tracking-[0.13em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
+                          isActiveMaroon
+                            ? 'bg-[#2E050A]/88 border-[#DFBE7B]/55 text-[#FAF5EC] group-hover:bg-[#3A070E] group-hover:border-[#F3DA99]'
+                            : 'bg-[#FFF9E2]/95 border-[#C89D54]/75 text-[#4D0A14] group-hover:bg-[#F9E8AE] group-hover:border-[#9E2A2B]/65'
+                        }`}
+                      >
+                        <ChevronUp
+                          className={`w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 ${
+                            isActiveMaroon ? 'text-[#DFBE7B]' : 'text-[#9E2A2B]'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span>Scroll Up</span>
+                      </span>
+
+                      {/* Coiled Rope Roll / Royal Winch Spool + Trailing Braided Rope */}
+                      <svg
+                        viewBox="0 0 44 80"
+                        className="w-9 h-[68px] sm:w-10 sm:h-[78px] overflow-visible drop-shadow-[0_4px_8px_rgba(35,10,14,0.28)]"
+                        fill="none"
+                      >
+                        {/* Turned Brass End-Cap Finials on Left & Right of Scroll Roll */}
+                        <circle
+                          cx="4.5"
+                          cy="16"
+                          r="3"
+                          fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
+                          stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
+                          strokeWidth="1.1"
+                        />
+                        <circle
+                          cx="39.5"
+                          cy="16"
+                          r="3"
+                          fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
+                          stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
+                          strokeWidth="1.1"
+                        />
+                        {/* Horizontal Carved Scroll Rod / Spindle */}
+                        <rect
+                          x="6.5"
+                          y="13.5"
+                          width="31"
+                          height="5"
+                          rx="2.5"
+                          fill={isActiveMaroon ? '#DFBE7B' : '#7F1924'}
+                          stroke={isActiveMaroon ? '#5C101B' : '#DFBE7B'}
+                          strokeWidth="1"
+                        />
+                        {/* Coiled Rope Roll Barrel Wrapped Around the Spindle */}
+                        <rect
+                          x="10"
+                          y="7.5"
+                          width="24"
+                          height="17"
+                          rx="6.5"
+                          fill={isActiveMaroon ? '#C89D54' : '#8C1D28'}
+                          stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
+                          strokeWidth="1.35"
+                        />
+                        {/* Diagonal Wound Rope Coils Across the Roll */}
+                        <path
+                          d="M14 8.5 L12.5 23.5 M18 8 L16.5 24 M22 8 L20.5 24 M26 8 L24.5 24 M30 8.5 L28.5 23.5"
+                          stroke={isActiveMaroon ? '#FFF3D1' : '#F3DA99'}
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                        />
+                        {/* Subtle Coil Shading Grooves */}
+                        <path
+                          d="M16 9 L14.8 23 M20 8.5 L18.8 23.5 M24 8.5 L22.8 23.5 M28 9 L26.8 23"
+                          stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
+                          strokeWidth="0.9"
+                          strokeLinecap="round"
+                          opacity="0.55"
+                        />
+                        {/* Collar Guide Below Roll */}
+                        <rect
+                          x="17.5"
+                          y="24.5"
+                          width="9"
+                          height="4.5"
+                          rx="2"
+                          fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
+                          stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
+                          strokeWidth="1"
+                        />
+                        {/* Braided Rope Winding Upward Into the Roll */}
+                        <path
+                          d="M22 29 V68"
+                          stroke={isActiveMaroon ? '#DFBE7B' : '#8C1D28'}
+                          strokeWidth="3.5"
+                          strokeLinecap="round"
+                        />
+                        {/* Braided Twists Along Cord */}
+                        <path
+                          d="M19.2 35 L24.8 41 M19.2 44 L24.8 50 M19.2 53 L24.8 59"
+                          stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
+                          strokeWidth="1.35"
+                          strokeLinecap="round"
+                        />
+                        {/* Small Gold End-Knot Bead at Rope Tail */}
+                        <circle
+                          cx="22"
+                          cy="70.5"
+                          r="4"
+                          fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
+                          stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
+                          strokeWidth="1.15"
+                        />
+                      </svg>
+                    </span>
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {/* Fixed Bottom Slot: Scroll Down Pull Rope (hidden on last section without shifting Up rope) */}
+            <div
+              data-testid="section-scroll-down-slot"
+              className="row-start-2 w-full h-full flex items-center justify-center"
+            >
+              {ropeVisibility.showDown && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    jumpToSceneIndex(
+                      getAdjacentSceneIndex(activeSceneIndex, cinemaScenes.length, 'down')
+                    )
+                  }
+                  data-testid="section-scroll-prompt"
+                  aria-label="Scroll Down to next section"
+                  title="Scroll Down to next section"
+                  className="pointer-events-auto group flex flex-col items-center cursor-pointer select-none px-1 py-1 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]"
+                >
+                  {/* Anchored Ornate Gold Brass Mount Ring */}
+                  <span
+                    aria-hidden="true"
+                    className={`relative z-10 w-3.5 h-3.5 rounded-full border-2 shadow-sm transition-colors ${
+                      isActiveMaroon
+                        ? 'border-[#F3DA99] bg-[#3A070E]'
+                        : 'border-[#9E2A2B] bg-[#FFF9E2]'
+                    }`}
+                  />
+
+                  {/* Animated Pulling Braided Cord + Royal Tassel Assembly */}
+                  <span
+                    aria-hidden="true"
+                    className="animate-pull-rope-tug -mt-0.5 flex flex-col items-center"
+                  >
+                    <span className="flex flex-col items-center transition-transform duration-200 group-hover:translate-y-1.5 group-active:translate-y-2.5">
+                      <svg
+                        viewBox="0 0 36 108"
+                        className="w-8 h-[76px] sm:w-9 sm:h-[88px] overflow-visible drop-shadow-[0_4px_8px_rgba(35,10,14,0.28)]"
+                        fill="none"
+                      >
+                        {/* Core Braided Cord */}
+                        <path
+                          d="M18 2 V62"
+                          stroke={isActiveMaroon ? '#DFBE7B' : '#8C1D28'}
+                          strokeWidth="3.5"
+                          strokeLinecap="round"
+                        />
+                        {/* Braided Twists Along Cord */}
+                        <path
+                          d="M15.2 8 L20.8 14 M15.2 18 L20.8 24 M15.2 28 L20.8 34 M15.2 38 L20.8 44 M15.2 48 L20.8 54"
+                          stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
+                          strokeWidth="1.35"
+                          strokeLinecap="round"
+                        />
+                        {/* Decorative Gold Collar Bead Above Tassel */}
+                        <rect
+                          x="13.5"
+                          y="60"
+                          width="9"
+                          height="5.5"
+                          rx="2.5"
+                          fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
+                          stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
+                          strokeWidth="1"
+                        />
+                        {/* Sculpted Royal Tassel Crown Knob */}
+                        <ellipse
+                          cx="18"
+                          cy="70"
+                          rx="6.2"
+                          ry="5.2"
+                          fill={isActiveMaroon ? '#DFBE7B' : '#7F1924'}
+                          stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
+                          strokeWidth="1.2"
+                        />
+                        {/* Gold Tie Band */}
+                        <rect
+                          x="12.5"
+                          y="74.5"
+                          width="11"
+                          height="3"
+                          rx="1.5"
+                          fill={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
+                        />
+                        {/* Flared Silk Tassel Skirt & Individual Fringe Strands */}
+                        <path
+                          d="M13 77.5 L9.5 101 C12.5 103.5 15.2 104.5 18 104.5 C20.8 104.5 23.5 103.5 26.5 101 L23 77.5 Z"
+                          fill={isActiveMaroon ? '#C89D54' : '#9E2A2B'}
+                          stroke={isActiveMaroon ? '#F3DA99' : '#DFBE7B'}
+                          strokeWidth="1.1"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d="M14.5 79 L12.5 101.5 M16.8 79 L16.2 103.5 M19.2 79 L19.8 103.5 M21.5 79 L23.5 101.5"
+                          stroke={isActiveMaroon ? '#5C101B' : '#F3DA99'}
+                          strokeWidth="0.95"
+                          strokeLinecap="round"
+                          opacity="0.7"
+                        />
+                      </svg>
+
+                      {/* Clear "Scroll Down" Tag Beneath Tassel */}
+                      <span
+                        className={`mt-1 inline-flex items-center gap-0.5 rounded-md border px-1.5 sm:px-2 py-0.5 text-[8px] sm:text-[9px] font-semibold tracking-[0.11em] sm:tracking-[0.13em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
+                          isActiveMaroon
+                            ? 'bg-[#2E050A]/88 border-[#DFBE7B]/55 text-[#FAF5EC] group-hover:bg-[#3A070E] group-hover:border-[#F3DA99]'
+                            : 'bg-[#FFF9E2]/95 border-[#C89D54]/75 text-[#4D0A14] group-hover:bg-[#F9E8AE] group-hover:border-[#9E2A2B]/65'
+                        }`}
+                      >
+                        <span>Scroll Down</span>
+                        <ChevronDown
+                          className={`w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 ${
+                            isActiveMaroon ? 'text-[#DFBE7B]' : 'text-[#9E2A2B]'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </span>
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Permanent Falling Leaves & Petals Overlay across the entire website */}
       <FallingPetals variant={!sealRemoved || isActiveMaroon ? 'dark' : 'light'} />
@@ -2069,6 +2295,42 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                               <span>Event/Dresscode details</span>
                             </button>
                           </div>
+
+                          {/* 5. Dedicated RSVP CTA — EXCLUSIVELY on Mehendi / Cocktail */}
+                          {isMehendiCocktailEvent(ev.id) && (
+                            <div className="shrink-0 mt-2 w-full max-w-[400px]">
+                              <button
+                                type="button"
+                                onClick={handleOpenMehendiRsvp}
+                                data-testid="mehendi-rsvp-button"
+                                className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] sm:min-h-[44px] rounded-md bg-[#4D0A14] border border-[#DFBE7B]/80 px-3.5 py-2 text-[10.5px] sm:text-[11px] font-semibold tracking-[0.14em] uppercase text-[#FAF5EC] shadow-[0_8px_20px_rgba(77,10,20,0.18)] hover:bg-[#63111D] transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]"
+                              >
+                                <ClipboardCheck
+                                  className="w-3.5 h-3.5 text-[#DFBE7B] shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {hasSavedMehendiRsvp
+                                    ? 'Update RSVP'
+                                    : 'RSVP for Mehendi / Cocktail'}
+                                </span>
+                              </button>
+
+                              {rsvpSavedMessage && (
+                                <div
+                                  role="status"
+                                  data-testid="mehendi-rsvp-saved-banner"
+                                  className="mt-1.5 flex items-center justify-center gap-1.5 rounded-md border border-[#1E5E3E]/30 bg-[#1E5E3E]/10 px-2.5 py-1 text-[11px] font-medium text-[#1E5E3E]"
+                                >
+                                  <CheckCircle2
+                                    className="w-3.5 h-3.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span>{rsvpSavedMessage}</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </>
                       )}
                       </article>
@@ -2367,7 +2629,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
           </section>
         )}
 
-        {/* FINAL SCENE — RSVP, CLOSING BLESSING & THIN ROYAL MAROON FOOTER */}
+        {/* FINAL SCENE — CLOSING BLESSING, FAMILY PORTRAIT & THIN ROYAL MAROON FOOTER */}
         <div
           id="closing"
           ref={(el) => {
@@ -2376,7 +2638,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
           data-cinema-scene="closing"
           data-cascade-section="closing"
           data-testid="closing-blessing-slide"
-          aria-label="RSVP and Closing Blessing"
+          aria-label="Closing Blessings"
           style={{
             zIndex: 10 + Math.max(0, closingSceneIndex),
             opacity: 0,
@@ -2393,7 +2655,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
             data-parallax-max="96"
             className="pointer-events-none absolute inset-0 flex items-center justify-center"
           >
-            <AlpanaMandala className="w-[420px] h-[420px] sm:w-[540px] sm:h-[540px] text-[#C89D54]/14" />
+            <AlpanaMandala className="w-[460px] h-[460px] sm:w-[620px] sm:h-[620px] text-[#C89D54]/14" />
           </div>
 
           <div
@@ -2409,56 +2671,14 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
               }}
               className="w-full h-full grid grid-rows-[minmax(0,1fr)_auto] overflow-hidden"
             >
-              <div className="relative min-h-0 overflow-y-auto overflow-x-hidden flex flex-col px-5 sm:px-6 pt-13 pb-2 sm:pt-7 sm:pb-2.5 [@media(max-height:760px)]:pt-4 [@media(max-height:760px)]:pb-1.5 [@media(max-width:639px)_and_(max-height:760px)]:pt-11 text-center">
+              <div className="relative min-h-0 overflow-y-auto overflow-x-hidden flex flex-col px-5 sm:px-8 pt-14 pb-4 sm:pt-7 sm:pb-4 [@media(max-height:830px)]:sm:pt-5 [@media(max-height:830px)]:sm:pb-3 [@media(max-height:740px)]:pt-4 [@media(max-height:740px)]:pb-2.5 [@media(max-width:639px)_and_(max-height:760px)]:pt-12 text-center">
                 {/* Delicate antique-gold hairline museum frame above the footer */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-3 sm:inset-6 border border-[#DFBE7B]/35"
+                  className="pointer-events-none absolute inset-3 sm:inset-5 border border-[#DFBE7B]/35"
                 />
-                <div className="relative z-10 w-full max-w-2xl mx-auto my-auto">
-                  {/* Full-width RSVP Button */}
-                  {!isGeneric && eventDetails.length > 0 && (
-                    <div
-                      data-parallax-section="closing"
-                      data-parallax-speed="0.14"
-                      data-parallax-max="44"
-                      className="mb-2.5 sm:mb-4 [@media(max-height:740px)]:mb-2"
-                    >
-                      <RevealFromSide
-                        from="left"
-                        delayMs={60}
-                        durationMs={780}
-                        forceVisible={showClosingAmbient}
-                      >
-                        <button
-                          type="button"
-                          onClick={handleOpenRsvpDialog}
-                          data-testid="open-rsvp-dialog-button"
-                          className="w-full rounded-xl bg-[#4D0A14] border border-[#DFBE7B]/75 px-5 sm:px-6 py-2.5 sm:py-3 [@media(max-height:700px)]:py-2 text-center text-[#FAF5EC] shadow-[0_14px_34px_rgba(77,10,20,0.18)] hover:bg-[#63111D] transition-colors cursor-pointer group"
-                        >
-                          <span className="block text-[9.5px] sm:text-[11px] font-semibold tracking-[0.26em] uppercase text-[#DFBE7B]">
-                            {hasSavedRsvp ? 'Response Recorded' : 'Kindly Respond'}
-                          </span>
-                          <span className="mt-0.5 block font-editorial text-xl sm:text-[28px] [@media(max-height:700px)]:text-lg font-medium text-[#FAF5EC] tracking-wide leading-tight">
-                            {hasSavedRsvp ? 'Update Your RSVP' : 'RSVP'}
-                          </span>
-                        </button>
-
-                        {rsvpSavedMessage && (
-                          <div
-                            role="status"
-                            data-testid="rsvp-saved-banner"
-                            className="mt-2 flex items-center justify-center gap-2 rounded-xl border border-[#1E5E3E]/30 bg-[#1E5E3E]/10 px-3.5 py-1.5 text-[11px] sm:text-xs font-medium text-[#1E5E3E]"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span>{rsvpSavedMessage}</span>
-                          </div>
-                        )}
-                      </RevealFromSide>
-                    </div>
-                  )}
-
-                  {/* Heartfelt Closing Blessing */}
+                <div className="relative z-10 w-full max-w-3xl mx-auto my-auto">
+                  {/* Heartfelt Closing Blessing (Scaled Up to Fill Viewport Harmoniously) */}
                   <div
                     data-parallax-section="closing"
                     data-parallax-speed="0.22"
@@ -2466,21 +2686,21 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                   >
                     <RevealFromSide
                       from="right"
-                      delayMs={140}
+                      delayMs={100}
                       durationMs={840}
                       forceVisible={showClosingAmbient}
                     >
-                      <LotusEmblem className="w-8 h-5 sm:w-9 sm:h-5 [@media(max-height:700px)]:w-7 [@media(max-height:700px)]:h-4 mx-auto text-[#C89D54]" />
-                      <p className="mt-1 sm:mt-1.5 font-editorial italic text-[17px] sm:text-[22px] lg:text-[24px] [@media(max-height:700px)]:text-[15.5px] text-[#4C373A] leading-snug text-balance">
+                      <LotusEmblem className="w-12 h-8 sm:w-15 sm:h-9 [@media(max-height:830px)]:sm:w-12 [@media(max-height:830px)]:sm:h-7 [@media(max-height:740px)]:w-10 [@media(max-height:740px)]:h-6 mx-auto text-[#C89D54]" />
+                      <p className="mt-2 sm:mt-2.5 [@media(max-height:740px)]:mt-1.5 font-editorial italic text-[23px] sm:text-[31px] lg:text-[36px] [@media(max-height:830px)]:lg:text-[32px] [@media(max-height:740px)]:text-[24px] [@media(max-height:660px)]:text-[20px] text-[#4C373A] leading-snug text-balance">
                         Please grace us with your presence at the celebrations.
                       </p>
-                      <p className="mt-1 sm:mt-1.5 font-editorial italic text-[17px] sm:text-[22px] lg:text-[24px] [@media(max-height:700px)]:text-[15.5px] text-[#4C373A] leading-snug text-balance">
+                      <p className="mt-1 sm:mt-1.5 [@media(max-height:740px)]:mt-1 font-editorial italic text-[23px] sm:text-[31px] lg:text-[36px] [@media(max-height:830px)]:lg:text-[32px] [@media(max-height:740px)]:text-[24px] [@media(max-height:660px)]:text-[20px] text-[#4C373A] leading-snug text-balance">
                         Your presence is the greatest blessing.
                       </p>
 
-                      <AlpanaDivider className="w-32 sm:w-40 mx-auto my-1.5 sm:my-2.5 [@media(max-height:740px)]:my-1.5 text-[#C89D54]" />
+                      <AlpanaDivider className="w-44 sm:w-60 mx-auto my-2.5 sm:my-3.5 [@media(max-height:830px)]:sm:my-2.5 [@media(max-height:740px)]:my-2 text-[#C89D54]" />
 
-                      <p className="text-[9.5px] sm:text-[11px] font-medium tracking-[0.26em] uppercase text-[#8E7679]">
+                      <p className="text-[11px] sm:text-[13px] font-medium tracking-[0.28em] uppercase text-[#8E7679]">
                         With love &amp; regards
                       </p>
 
@@ -2488,35 +2708,35 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
 
                       <p
                         data-testid="closing-family-signature"
-                        className="mt-1.5 sm:mt-2 [@media(max-height:700px)]:mt-1 font-editorial text-xl sm:text-[27px] [@media(max-height:700px)]:text-[19px] font-medium text-[#4D0A14] leading-tight"
+                        className="mt-2.5 sm:mt-3 [@media(max-height:830px)]:sm:mt-2 [@media(max-height:740px)]:mt-1.5 font-editorial text-[26px] sm:text-[36px] lg:text-[42px] [@media(max-height:830px)]:lg:text-[36px] [@media(max-height:740px)]:text-[28px] [@media(max-height:660px)]:text-[24px] font-medium text-[#4D0A14] leading-tight"
                       >
                         The Bhattacharya and Kundu Family
                       </p>
 
-                      <p className="mt-0.5 text-[11px] sm:text-xs font-medium tracking-[0.18em] text-[#8E7679]">
+                      <p className="mt-1 text-xs sm:text-[14px] font-medium tracking-[0.2em] text-[#8E7679]">
                         #MedhaWedsSaptarshi
                       </p>
                     </RevealFromSide>
 
                     <RevealFromSide
                       from="up"
-                      delayMs={240}
+                      delayMs={200}
                       durationMs={780}
                       forceVisible={showClosingAmbient}
                     >
                       {/* Side-by-Side Family Contact Buttons: Bhattacharya Family (Left) & Kundu Family (Right) */}
                       <div
                         data-testid="family-contact-buttons"
-                        className="mt-2.5 sm:mt-3 [@media(max-height:720px)]:mt-2 grid grid-cols-2 gap-2 sm:gap-3 max-w-lg mx-auto"
+                        className="mt-3.5 sm:mt-4 [@media(max-height:830px)]:sm:mt-3 [@media(max-height:740px)]:mt-2.5 grid grid-cols-2 gap-2.5 sm:gap-4 max-w-xl mx-auto"
                       >
                         <button
                           type="button"
                           onClick={() => setActiveContactFamily('bhattacharya')}
                           data-testid="contact-bhattacharya-button"
-                          className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[42px] [@media(max-height:700px)]:min-h-[36px] rounded-xl border border-[#DFBE7B] bg-[#FFF9E2] px-2.5 sm:px-4 py-1.5 text-[11px] sm:text-xs font-semibold text-[#4D0A14] shadow-xs hover:border-[#9E2A2B]/60 hover:bg-[#F9E8AE] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9E2A2B]"
+                          className="inline-flex items-center justify-center gap-2 min-h-[46px] sm:min-h-[48px] [@media(max-height:830px)]:sm:min-h-[44px] [@media(max-height:700px)]:min-h-[40px] rounded-xl border border-[#DFBE7B] bg-[#FFF9E2] px-3 sm:px-5 py-2 text-xs sm:text-[13px] font-semibold text-[#4D0A14] shadow-xs hover:border-[#9E2A2B]/60 hover:bg-[#F9E8AE] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9E2A2B]"
                         >
                           <Phone
-                            className="w-3.5 h-3.5 text-[#9E2A2B] shrink-0"
+                            className="w-4 h-4 text-[#9E2A2B] shrink-0"
                             aria-hidden="true"
                           />
                           <span className="leading-tight">
@@ -2528,21 +2748,21 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                           type="button"
                           onClick={() => setActiveContactFamily('kundu')}
                           data-testid="contact-kundu-button"
-                          className="inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[42px] [@media(max-height:700px)]:min-h-[36px] rounded-xl border border-[#DFBE7B] bg-[#FFF9E2] px-2.5 sm:px-4 py-1.5 text-[11px] sm:text-xs font-semibold text-[#4D0A14] shadow-xs hover:border-[#9E2A2B]/60 hover:bg-[#F9E8AE] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9E2A2B]"
+                          className="inline-flex items-center justify-center gap-2 min-h-[46px] sm:min-h-[48px] [@media(max-height:830px)]:sm:min-h-[44px] [@media(max-height:700px)]:min-h-[40px] rounded-xl border border-[#DFBE7B] bg-[#FFF9E2] px-3 sm:px-5 py-2 text-xs sm:text-[13px] font-semibold text-[#4D0A14] shadow-xs hover:border-[#9E2A2B]/60 hover:bg-[#F9E8AE] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9E2A2B]"
                         >
                           <Phone
-                            className="w-3.5 h-3.5 text-[#9E2A2B] shrink-0"
+                            className="w-4 h-4 text-[#9E2A2B] shrink-0"
                             aria-hidden="true"
                           />
                           <span className="leading-tight">Contact Kundu Family</span>
                         </button>
                       </div>
 
-                      <div className="mt-2 sm:mt-2.5 [@media(max-height:720px)]:mt-1.5 flex justify-center">
+                      <div className="mt-3 sm:mt-3.5 [@media(max-height:830px)]:sm:mt-2.5 flex justify-center">
                         <button
                           type="button"
                           onClick={() => scrollToSection('hero')}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#E6D194] bg-[#FFF9E2]/90 px-3.5 py-1 sm:px-4 sm:py-1.5 text-[10px] font-semibold tracking-[0.22em] uppercase text-[#6B4A23] hover:border-[#9E2A2B]/45 hover:text-[#4D0A14] transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#E6D194] bg-[#FFF9E2]/90 px-4 py-1.5 sm:px-5 sm:py-1.5 text-[10.5px] sm:text-[11px] font-semibold tracking-[0.22em] uppercase text-[#6B4A23] hover:border-[#9E2A2B]/45 hover:text-[#4D0A14] transition-colors cursor-pointer"
                         >
                           <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
                           Back to Welcome
@@ -2567,254 +2787,24 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
         </div>
       </div>
 
-      {/* RSVP MODAL DIALOG ON TOP OF SCREEN */}
-      {rsvpDialogOpen && !isGeneric && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="guest-rsvp-dialog-title"
-          data-testid="guest-rsvp-dialog"
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#231618]/70 p-4"
-          onClick={() => {
-            if (!submittingRsvp) setRsvpDialogOpen(false);
-          }}
-        >
-          <div
-            className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-[#FFF9E2] border border-[#DFBE7B]/80 shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Dialog Header */}
-            <div className="bg-[#4D0A14] text-[#FAF5EC] px-6 py-5 border-b border-[#DFBE7B]/25">
-              <div>
-                <p className="text-[11px] font-semibold tracking-[0.24em] uppercase text-[#DFBE7B]">
-                  RSVP · {addressedName}
-                </p>
-                <h2
-                  id="guest-rsvp-dialog-title"
-                  className="mt-1 font-editorial text-3xl leading-tight font-medium text-[#FAF5EC]"
-                >
-                  Kindly Confirm Your Presence
-                </h2>
-                <p className="mt-1 text-xs text-[#EAD29F]/85">
-                  Please respond for each celebration below. Click any selected choice again to
-                  clear it.
-                </p>
-              </div>
-            </div>
-
-            {/* Dialog Scrollable Form Body */}
-            <form
-              onSubmit={handleSubmitRsvp}
-              className="flex-1 flex flex-col min-h-0"
-              noValidate
-            >
-              <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-4 studio-scroll">
-                {eventDetails.map((ev) => {
-                  const draft = eventDrafts[ev.id] ?? EMPTY_DRAFT;
-                  const supportsAlcohol = eventSupportsAlcohol(ev.id);
-                  const hasSelection =
-                    draft.attending !== '' ||
-                    draft.foodPreference !== '' ||
-                    (supportsAlcohol && draft.alcoholPreference !== '');
-
-                  return (
-                    <div
-                      key={ev.id}
-                      data-testid={`guest-rsvp-event-${ev.id}`}
-                      className="rounded-xl border border-[#E6D194] bg-[#FFFDF0] p-4 sm:p-5 space-y-4"
-                    >
-                      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#E6D194]/60">
-                        <div>
-                          <h3 className="font-editorial text-2xl font-medium text-[#4D0A14] leading-tight">
-                            {ev.title}
-                          </h3>
-                          <p className="text-[11px] text-[#8E7679]">
-                            {ev.dateLabel} · {ev.timeLabel}
-                          </p>
-                        </div>
-                        {hasSelection && (
-                          <button
-                            type="button"
-                            onClick={() => handleClearEvent(ev.id)}
-                            aria-label={`Clear RSVP for ${ev.title}`}
-                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#7F1924] hover:bg-[#F9E8AE] transition-colors cursor-pointer"
-                          >
-                            <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                            Clear
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Attendance */}
-                      <fieldset>
-                        <legend className="block text-xs font-semibold text-[#4C373A] mb-2">
-                          Attendance
-                        </legend>
-                        <div className="grid grid-cols-2 gap-2.5">
-                          {(['coming', 'not_coming'] as const).map((opt) => (
-                            <label
-                              key={opt}
-                              className={`flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-colors cursor-pointer select-none ${
-                                draft.attending === opt
-                                  ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
-                                  : 'border-[#E6D194] bg-[#FFF9E2] text-[#4C373A] hover:border-[#C89D54]'
-                              }`}
-                            >
-                              <input
-                                type="radio"
-                                name={`guestRsvpAttending-${ev.id}`}
-                                value={opt}
-                                checked={draft.attending === opt}
-                                onChange={() => {}}
-                                onClick={() => handleToggleAttendance(ev.id, opt)}
-                                className="h-4 w-4 accent-[#9E2A2B] cursor-pointer"
-                              />
-                              <span>{opt === 'coming' ? 'Coming' : 'Not Coming'}</span>
-                            </label>
-                          ))}
-                        </div>
-                      </fieldset>
-
-                      {/* Conditional Headcount (only when & family) + Food + Mehendi-only Drinks */}
-                      {draft.attending === 'coming' && (
-                        <div className="space-y-4 pt-1">
-                          {invitation.withFamily && (
-                            <div>
-                              <label
-                                htmlFor={`guest-headcount-${ev.id}`}
-                                className="block text-xs font-semibold text-[#4C373A] mb-1.5"
-                              >
-                                Headcount (number of guests attending)
-                              </label>
-                              <input
-                                id={`guest-headcount-${ev.id}`}
-                                type="number"
-                                inputMode="numeric"
-                                min={RSVP_HEADCOUNT_MIN}
-                                max={RSVP_HEADCOUNT_MAX}
-                                step={1}
-                                value={draft.headcount}
-                                onChange={(e) =>
-                                  updateEventDraft(ev.id, (cur) => ({
-                                    ...cur,
-                                    headcount: e.target.value,
-                                  }))
-                                }
-                                className="w-32 rounded-lg border border-[#E6D194] bg-[#FFF9E2] px-3 py-2 text-sm text-[#231618] tabular-nums focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15"
-                              />
-                            </div>
-                          )}
-
-                          <div
-                            className={`grid grid-cols-1 ${
-                              supportsAlcohol ? 'sm:grid-cols-2' : ''
-                            } gap-4`}
-                          >
-                            <fieldset>
-                              <legend className="block text-xs font-semibold text-[#4C373A] mb-2">
-                                Food preference
-                              </legend>
-                              <div className="grid grid-cols-2 gap-2">
-                                {(['veg', 'non_veg'] as const).map((opt) => (
-                                  <label
-                                    key={opt}
-                                    className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-medium transition-colors cursor-pointer select-none ${
-                                      draft.foodPreference === opt
-                                        ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
-                                        : 'border-[#E6D194] bg-[#FFF9E2] text-[#4C373A] hover:border-[#C89D54]'
-                                    }`}
-                                  >
-                                    <input
-                                      type="radio"
-                                      name={`guestRsvpFood-${ev.id}`}
-                                      value={opt}
-                                      checked={draft.foodPreference === opt}
-                                      onChange={() => {}}
-                                      onClick={() => handleToggleFood(ev.id, opt)}
-                                      className="h-4 w-4 accent-[#9E2A2B] cursor-pointer"
-                                    />
-                                    <span>{opt === 'veg' ? 'Veg' : 'Non-Veg'}</span>
-                                  </label>
-                                ))}
-                              </div>
-                            </fieldset>
-
-                            {supportsAlcohol && (
-                              <fieldset>
-                                <legend className="block text-xs font-semibold text-[#4C373A] mb-2">
-                                  Drinks preference
-                                </legend>
-                                <div className="grid grid-cols-2 gap-2">
-                                  {(['alcohol', 'no_alcohol'] as const).map((opt) => (
-                                    <label
-                                      key={opt}
-                                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-medium transition-colors cursor-pointer select-none ${
-                                        draft.alcoholPreference === opt
-                                          ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
-                                          : 'border-[#E6D194] bg-[#FFF9E2] text-[#4C373A] hover:border-[#C89D54]'
-                                      }`}
-                                    >
-                                      <input
-                                        type="radio"
-                                        name={`guestRsvpAlcohol-${ev.id}`}
-                                        value={opt}
-                                        checked={draft.alcoholPreference === opt}
-                                        onChange={() => {}}
-                                        onClick={() => handleToggleAlcohol(ev.id, opt)}
-                                        className="h-4 w-4 accent-[#9E2A2B] cursor-pointer"
-                                      />
-                                      <span>
-                                        {opt === 'alcohol' ? 'Alcohol' : 'No Alcohol'}
-                                      </span>
-                                    </label>
-                                  ))}
-                                </div>
-                              </fieldset>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-
-                {rsvpErrors.length > 0 && (
-                  <div
-                    role="alert"
-                    className="rounded-xl border border-[#9E2A2B]/35 bg-[#9E2A2B]/8 px-4 py-2.5 space-y-1"
-                  >
-                    {rsvpErrors.map((err, i) => (
-                      <p key={i} className="text-xs font-medium text-[#7F1924]">
-                        {err}
-                      </p>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Dialog Footer Actions: Close + Send */}
-              <div className="px-5 sm:px-6 py-4 bg-[#FDF3D0] border-t border-[#E6D194] flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setRsvpDialogOpen(false)}
-                  disabled={submittingRsvp}
-                  className="flex-1 inline-flex items-center justify-center rounded-xl border border-[#E6D194] bg-[#FFF9E2] px-6 py-2.5 text-sm font-medium text-[#4C373A] hover:bg-[#F9E8AE] disabled:opacity-60 transition-colors cursor-pointer"
-                >
-                  Close
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingRsvp}
-                  data-testid="submit-rsvp-dialog-button"
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#4D0A14] px-6 py-2.5 text-sm font-medium text-[#FAF5EC] hover:bg-[#63111D] disabled:opacity-60 transition-colors cursor-pointer"
-                >
-                  <Send className="w-4 h-4 text-[#DFBE7B]" aria-hidden="true" />
-                  {submittingRsvp ? 'Sending…' : 'Send'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {/* DEDICATED MEHENDI / COCKTAIL RSVP MODAL DIALOG */}
+      {mehendiEventDetail && (
+        <MehendiRsvpModal
+          isOpen={rsvpDialogOpen}
+          isGeneric={isGeneric}
+          withFamily={invitation.withFamily}
+          fixedGuestCount={Math.max(1, invitation.guestNames.length)}
+          invitedGuestNames={invitation.guestNames}
+          addressedName={addressedName}
+          eventTitle={mehendiEventDetail.title}
+          eventDateLabel={mehendiEventDetail.dateLabel}
+          eventTimeLabel={mehendiEventDetail.timeLabel}
+          initialEntry={mehendiEntry}
+          submitting={submittingRsvp}
+          externalErrors={rsvpErrors}
+          onClose={() => setRsvpDialogOpen(false)}
+          onSubmit={handleSubmitMehendiRsvp}
+        />
       )}
       {/* EVENT DETAILS DIALOG (DESCRIPTION + DRESS CODE) */}
       <EventKnowMoreModal

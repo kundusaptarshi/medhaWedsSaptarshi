@@ -7,51 +7,88 @@ import { BLUEPRINT_LIMITS, ID_PATTERN, SLUG_PATTERN } from './src/utils/invitati
 const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
 const rulesSource = fs.readFileSync(rulesPath, 'utf8');
 
-test('firestore.rules includes default-deny global safety net and rules_version 2', () => {
+test('firestore.rules includes default-deny global safety net, rules_version 2, and no standalone RSVP collection', () => {
   assert.match(rulesSource, /rules_version\s*=\s*'2'/);
   assert.match(rulesSource, /match \/\{document=\*\*\}\s*\{\s*allow read, write: if false;\s*\}/);
+  assert.equal(/match \/rsvps\b/.test(rulesSource), false);
 });
 
-test('firestore.rules enforces side enum, withFamily boolean, per-event RSVP with headcount, mehendi-only alcohol, and server timestamps', () => {
-  assert.match(rulesSource, /data\.side is string && data\.side\.size\(\) >= 1 && data\.side\.size\(\) <= 20 && data\.side in \['bride', 'groom'\]/);
-  assert.match(rulesSource, /data\.withFamily is bool/);
-  assert.match(rulesSource, /function isValidEventRsvpEntry\(entry, allowAlcohol\)/);
-  assert.match(rulesSource, /function isValidRsvp\(rsvp\)/);
-  assert.match(rulesSource, /entry\.size\(\) == 4 &&[\s\S]*entry\.keys\(\)\.hasOnly\(\['attending', 'headcount', 'foodPreference', 'alcoholPreference'\]\)/);
-  assert.match(rulesSource, /entry\.attending == 'coming'/);
-  assert.match(rulesSource, /entry\.attending == 'not_coming'/);
-  assert.match(rulesSource, /entry\.headcount is int &&[\s\S]*entry\.headcount >= 1 &&[\s\S]*entry\.headcount <= 50/);
-  assert.match(rulesSource, /entry\.foodPreference == 'veg' \|\| entry\.foodPreference == 'non_veg'/);
-  assert.match(rulesSource, /allowAlcohol && \(entry\.alcoholPreference == 'alcohol' \|\| entry\.alcoholPreference == 'no_alcohol'\)/);
-  assert.match(rulesSource, /isValidEventRsvpEntry\(rsvp\.byEvent\['mehendi-cocktail'\], true\)/);
-  assert.match(rulesSource, /isValidEventRsvpEntry\(rsvp\.byEvent\['wedding'\], false\)/);
-  assert.match(rulesSource, /rsvp\.byEvent\.keys\(\)\.hasOnly\(\[/);
+test('firestore.rules enforces per-guest Mehendi/Cocktail-only RSVP schema with 6 alcohol choices and server timestamps', () => {
+  assert.match(
+    rulesSource,
+    /data\.side is string && data\.side\.size\(\) >= 1 && data\.side\.size\(\) <= 20 && data\.side in \['bride', 'groom'\]/
+  );
+  assert.match(rulesSource, /function isValidAlcoholChoice\(choice\)/);
+  assert.match(
+    rulesSource,
+    /choice in \['beer', 'whiskey', 'rum', 'wine', 'vodka', 'cocktails'\]/
+  );
+  assert.match(rulesSource, /function isValidGuestPreference\(guest\)/);
+  assert.match(
+    rulesSource,
+    /guest\.keys\(\)\.hasOnly\(\['foodPreference', 'alcoholPreference', 'alcoholChoice'\]\)/
+  );
+  assert.match(
+    rulesSource,
+    /guest\.alcoholPreference == 'alcohol' && isValidAlcoholChoice\(guest\.alcoholChoice\)/
+  );
+  assert.match(
+    rulesSource,
+    /guest\.alcoholPreference != 'alcohol' && guest\.alcoholChoice == null/
+  );
+  assert.match(rulesSource, /function isValidGuestPreferenceList\(guests, expectedHeadcount\)/);
+  assert.match(rulesSource, /function isValidMehendiRsvpEntry\(entry\)/);
+  assert.match(
+    rulesSource,
+    /entry\.size\(\) == 3 &&[\s\S]*entry\.keys\(\)\.hasOnly\(\['attending', 'headcount', 'guests'\]\)/
+  );
+  assert.match(rulesSource, /rsvp\.byEvent\.keys\(\)\.hasOnly\(\['mehendi-cocktail'\]\)/);
+  assert.match(rulesSource, /'mehendi-cocktail' in existing\(\)\.eventIds/);
   assert.match(rulesSource, /incoming\(\)\.rsvp\.respondedAt == request\.time/);
   assert.match(rulesSource, /incoming\(\)\.createdAt == request\.time/);
   assert.match(rulesSource, /incoming\(\)\.updatedAt == request\.time/);
 });
 
-test('firestore.rules protects invitations against shadow fields, RSVP tampering, and slug tampering', () => {
+test('firestore.rules validates TMP_ generic nickname, rsvps array, and protects against shadow fields and tampering', () => {
+  assert.match(rulesSource, /function isValidGenericNickname\(nickname\)/);
+  assert.match(rulesSource, /nickname\.matches\('\^TMP_\.\+\$'\)/);
+  assert.match(rulesSource, /function isValidGenericRsvpEntry\(entry\)/);
+  assert.match(
+    rulesSource,
+    /entry\.keys\(\)\.hasOnly\(\[\s*'id', 'guestName', 'attending', 'headcount', 'guests', 'respondedAtMs'\s*\]\)/
+  );
+  assert.match(
+    rulesSource,
+    /entry\.guestName is string &&[\s\S]*entry\.guestName\.size\(\) >= 1 &&[\s\S]*entry\.guestName\.size\(\) <= 120/
+  );
+  assert.match(rulesSource, /function isValidGenericRsvpList\(entries\)/);
+  assert.match(rulesSource, /entries\.size\(\) <= 200/);
+  assert.match(rulesSource, /function isValidGenericRsvpUpdate\(\)/);
+  assert.match(rulesSource, /existing\(\)\.isGeneric == true/);
+  assert.match(rulesSource, /affectedKeys\(\)\.hasOnly\(\['rsvps', 'updatedAt'\]\)/);
   assert.match(rulesSource, /function isValidInvitation\(data, slug\)/);
   assert.match(rulesSource, /incoming\(\)\.slug == existing\(\)\.slug/);
   assert.match(rulesSource, /incoming\(\)\.createdAt == existing\(\)\.createdAt/);
   assert.match(rulesSource, /incoming\(\)\.createdBy == existing\(\)\.createdBy/);
   assert.match(rulesSource, /function isGenericImmutable\(\)/);
-  assert.match(rulesSource, /\(!\('isGeneric' in data\) \|\| data\.isGeneric is bool\)/);
-  assert.match(rulesSource, /\(!\('isGeneric' in existing\(\)\) \|\| existing\(\)\.isGeneric == false\)/);
   assert.match(
     rulesSource,
-    /affectedKeys\(\)\.hasOnly\(\[\s*'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'updatedAt'\s*\]\)/
+    /affectedKeys\(\)\.hasOnly\(\[\s*'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'nickname', 'updatedAt'\s*\]\)/
   );
-  assert.match(
-    rulesSource,
-    /affectedKeys\(\)\.hasOnly\(\['rsvp', 'updatedAt'\]\)/
-  );
+  assert.match(rulesSource, /affectedKeys\(\)\.hasOnly\(\['rsvp', 'updatedAt'\]\)/);
   const listMatches = rulesSource.match(/allow list:[^;]+;/g) ?? [];
   assert.ok(listMatches.length >= 1, 'Expected list rule for invitations');
   for (const listRule of listMatches) {
-    assert.equal(listRule.includes('exists('), false, `List rule must not use exists(): ${listRule}`);
-    assert.equal(listRule.includes('get('), false, `List rule must not use get(): ${listRule}`);
+    assert.equal(
+      listRule.includes('exists('),
+      false,
+      `List rule must not use exists(): ${listRule}`
+    );
+    assert.equal(
+      listRule.includes('get('),
+      false,
+      `List rule must not use get(): ${listRule}`
+    );
   }
 });
 

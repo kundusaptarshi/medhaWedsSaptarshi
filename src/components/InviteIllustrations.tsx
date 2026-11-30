@@ -1189,17 +1189,17 @@ export const FamilyPortraitFigure: React.FC<{ animate?: boolean }> = ({
 }) => (
   <div
     data-testid="closing-family-portrait"
-    className="group relative mx-auto mt-1.5 sm:mt-2.5 [@media(max-height:740px)]:mt-1.5 w-full max-w-[280px] sm:max-w-[380px] md:max-w-[440px] flex flex-col items-center select-none"
+    className="group relative mx-auto mt-3 sm:mt-4 [@media(max-height:740px)]:mt-2 w-full max-w-[360px] sm:max-w-[540px] md:max-w-[600px] lg:max-w-[660px] flex flex-col items-center select-none"
   >
     {/* Subtle warm champagne-gold radial halo behind the family */}
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute inset-x-4 top-[10%] bottom-1 rounded-full ${
+      className={`pointer-events-none absolute inset-x-4 top-[8%] bottom-1 rounded-full ${
         animate ? 'animate-hero-aura' : ''
       }`}
       style={{
         background:
-          'radial-gradient(ellipse at 50% 62%, rgba(255, 248, 220, 0.88) 0%, rgba(223, 190, 123, 0.24) 52%, transparent 76%)',
+          'radial-gradient(ellipse at 50% 62%, rgba(255, 248, 220, 0.9) 0%, rgba(223, 190, 123, 0.26) 52%, transparent 76%)',
       }}
     />
 
@@ -1207,7 +1207,7 @@ export const FamilyPortraitFigure: React.FC<{ animate?: boolean }> = ({
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className={`pointer-events-none absolute top-[8%] left-[4%] w-3 h-3 text-[#C89D54]/80 ${
+      className={`pointer-events-none absolute top-[8%] left-[4%] w-3.5 h-3.5 text-[#C89D54]/85 ${
         animate ? 'animate-sparkle-twinkle' : ''
       }`}
       style={{ animationDelay: '-0.6s' }}
@@ -1220,7 +1220,7 @@ export const FamilyPortraitFigure: React.FC<{ animate?: boolean }> = ({
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className={`pointer-events-none absolute top-[12%] right-[4%] w-2.5 h-2.5 text-[#DFBE7B] ${
+      className={`pointer-events-none absolute top-[12%] right-[4%] w-3 h-3 text-[#DFBE7B] ${
         animate ? 'animate-sparkle-twinkle' : ''
       }`}
       style={{ animationDelay: '-2.1s' }}
@@ -1243,14 +1243,14 @@ export const FamilyPortraitFigure: React.FC<{ animate?: boolean }> = ({
         loading="eager"
         decoding="async"
         draggable={false}
-        className="w-auto max-w-full max-h-[184px] sm:max-h-[210px] [@media(max-height:700px)]:max-h-[140px] h-[clamp(92px,18vh,184px)] sm:h-[clamp(108px,21vh,210px)] [@media(max-height:700px)]:h-[clamp(76px,15.5vh,140px)] object-contain object-bottom drop-shadow-[0_10px_18px_rgba(77,10,20,0.14)] transition-transform duration-700 ease-out group-hover:scale-[1.02]"
+        className="w-auto max-w-full max-h-[270px] sm:max-h-[345px] lg:max-h-[370px] [@media(max-height:830px)]:max-h-[255px] [@media(max-height:740px)]:max-h-[225px] [@media(max-height:660px)]:max-h-[185px] h-[clamp(165px,30vh,270px)] sm:h-[clamp(205px,33vh,350px)] [@media(max-height:830px)]:h-[clamp(185px,30vh,255px)] [@media(max-height:740px)]:h-[clamp(145px,27vh,225px)] object-contain object-bottom drop-shadow-[0_12px_22px_rgba(77,10,20,0.16)] transition-transform duration-700 ease-out group-hover:scale-[1.02]"
       />
     </div>
 
     {/* Delicate tapered antique-gold baseline anchoring the waist-up cutout */}
     <span
       aria-hidden="true"
-      className="relative z-10 block w-[92%] h-px bg-gradient-to-r from-transparent via-[#C89D54]/75 to-transparent"
+      className="relative z-10 block w-[92%] h-px bg-gradient-to-r from-transparent via-[#C89D54]/80 to-transparent"
     />
   </div>
 );

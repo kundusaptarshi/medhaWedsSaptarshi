@@ -1,7 +1,10 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { InvitationRecord } from '../types';
-import { buildBrandedDisplayPath } from '../utils/invitationLogic';
+import {
+  buildBrandedDisplayPath,
+  formatGenericNicknameDisplay,
+} from '../utils/invitationLogic';
 
 interface ConfirmDeleteModalProps {
   invitation: InvitationRecord | null;
@@ -40,7 +43,9 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
             <p className="mt-1.5 text-sm text-[#4C373A] leading-relaxed">
               This will permanently remove the invitation for{' '}
               <span className="font-semibold text-[#231618]">
-                {invitation.displayGuestName}
+                {invitation.isGeneric
+                  ? formatGenericNicknameDisplay(invitation)
+                  : invitation.displayGuestName}
               </span>{' '}
               and invalidate its URL and QR code immediately.
             </p>

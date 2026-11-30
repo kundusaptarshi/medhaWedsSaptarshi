@@ -8,9 +8,10 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FeaturedReadyCard } from './components/FeaturedReadyCard';
 import { GuestInviteView } from './components/GuestInviteView';
 import {
-  InvitationForm,
-  type GenericInvitationResult,
-} from './components/InvitationForm';
+  INVITATION_PAGE_TITLE,
+  InvalidInviteScreen,
+} from './components/InvalidInviteScreen';
+import { InvitationForm } from './components/InvitationForm';
 import { InvitationListPanel } from './components/InvitationListPanel';
 import { StudioFloatingSparkles } from './components/StudioFloatingSparkles';
 import { formatFirestoreUserMessage } from './firebase';
@@ -20,22 +21,25 @@ import {
   deleteInvitation,
   submitInvitationRsvp,
   subscribeInvitations,
+  updateGenericInvitation,
+  updateGenericInvitationRsvps,
   updateInvitation,
 } from './services/studioStore';
 import type {
   EventRsvpEntry,
+  GenericMehendiRsvpEntry,
   GuestSide,
   InvitationRecord,
 } from './types';
 import {
-  buildInvitationUrl,
   filterAndSortInvitations,
+  formatGenericNicknameDisplay,
   formatGuestDisplayName,
   getCanonicalStudioTargetUrl,
   normalizeGuestNames,
-  parseInviteSlugFromPath,
-  STUDIO_PATH,
+  resolveAppRoute,
   STUDIO_DISPLAY_PATH,
+  STUDIO_PATH,
   validateGenericInvitationDraft,
   validateInvitationDraft,
   WEDDING_EVENTS,
@@ -52,7 +56,7 @@ interface StudioDashboardProps {
 }
 
 function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
-  // Live Firestore Invitations
+  // Live Firestore Invitations (both personalized & persistent TMP_<nickname> generic invites)
   const [invitations, setInvitations] = useState<InvitationRecord[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
@@ -63,13 +67,12 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
     return parsed === 'groom' ? 'groom' : 'bride';
   });
   const [isGeneric, setIsGeneric] = useState(false);
+  const [genericNickname, setGenericNickname] = useState('');
   const [guestNames, setGuestNames] = useState<string[]>(['']);
   const [withFamily, setWithFamily] = useState(false);
   const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [genericResult, setGenericResult] =
-    useState<GenericInvitationResult | null>(null);
 
   // Right-side Management Panel State
   // Only set right after generating a new invitation (never on reload)
@@ -111,7 +114,6 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
   }, []);
 
   // Gently warm all celebration videos into the shared RAM Blob cache while in Studio
-  // so clicking "Preview invitation" after creating a new invite renders videos in 0ms.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       eventVideoCache.preload(
@@ -175,6 +177,8 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
 
   const resetForm = () => {
     setSide('bride');
+    setIsGeneric(false);
+    setGenericNickname('');
     setGuestNames(['']);
     setWithFamily(false);
     setSelectedEventIds([]);
@@ -184,16 +188,22 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
   const handleGenericChange = (checked: boolean) => {
     setIsGeneric(checked);
     setValidationErrors([]);
-    if (!checked) {
-      setGenericResult(null);
-    }
+  };
+
+  const handleGenericNicknameChange = (value: string) => {
+    setGenericNickname(value);
+    if (validationErrors.length > 0) setValidationErrors([]);
   };
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (isGeneric) {
-      const validation = validateGenericInvitationDraft(side, selectedEventIds);
+      const validation = validateGenericInvitationDraft(
+        side,
+        genericNickname,
+        selectedEventIds
+      );
       if (!validation.valid) {
         setValidationErrors(validation.errors);
         return;
@@ -206,17 +216,15 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
         );
         const created = await createGenericInvitation(
           side,
+          genericNickname,
           validEventIds,
           invitations.map((i) => i.slug)
         );
-        const genericUrl = buildInvitationUrl(created.slug);
-        setGenericResult({
-          slug: created.slug,
-          url: genericUrl,
-          side: created.side,
-          eventIds: created.eventIds,
-        });
-        showToast('Generic invitation link and QR generated');
+        setNewlyGeneratedInvitation(created);
+        showToast(
+          `Generic invitation generated (${formatGenericNicknameDisplay(created)})`
+        );
+        resetForm();
       } catch (err) {
         setValidationErrors([
           formatFirestoreUserMessage(err, 'Unable to generate generic invitation.'),
@@ -239,7 +247,6 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
     }
 
     setValidationErrors([]);
-    setGenericResult(null);
     setIsSubmitting(true);
     try {
       const cleanNames = normalizeGuestNames(guestNames);
@@ -276,33 +283,54 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
     nextSide: GuestSide,
     cleanNames: string[],
     nextWithFamily: boolean,
-    validEventIds: string[]
+    validEventIds: string[],
+    nextGenericNickname?: string
   ) => {
     setSavingEdit(true);
     try {
-      await updateInvitation(
-        slug,
-        nextSide,
-        cleanNames,
-        nextWithFamily,
-        validEventIds
-      );
-      const displayGuestName = formatGuestDisplayName(cleanNames, nextWithFamily);
-      setEditTarget(null);
-      showToast(`Updated invitation for ${displayGuestName} (URL unchanged)`);
+      if (editTarget?.isGeneric && nextGenericNickname !== undefined) {
+        await updateGenericInvitation(
+          slug,
+          nextSide,
+          nextGenericNickname,
+          validEventIds
+        );
+        const label = formatGenericNicknameDisplay(nextGenericNickname);
+        setEditTarget(null);
+        showToast(`Updated generic invitation (${label}) — URL unchanged`);
+      } else {
+        await updateInvitation(
+          slug,
+          nextSide,
+          cleanNames,
+          nextWithFamily,
+          validEventIds
+        );
+        const displayGuestName = formatGuestDisplayName(cleanNames, nextWithFamily);
+        setEditTarget(null);
+        showToast(`Updated invitation for ${displayGuestName} (URL unchanged)`);
+      }
     } finally {
       setSavingEdit(false);
     }
   };
 
-  const handleUpdateRsvp = async (
+  const handleUpdatePersonalRsvp = async (
     slug: string,
-    byEvent: Record<string, EventRsvpEntry>
+    entry: EventRsvpEntry | null
   ) => {
-    await submitInvitationRsvp(slug, byEvent);
-    showToast(
-      Object.keys(byEvent).length > 0 ? 'RSVP updated' : 'RSVP cleared'
-    );
+    await submitInvitationRsvp(slug, entry);
+    showToast(entry ? 'Mehendi / Cocktail RSVP updated' : 'RSVP cleared');
+  };
+
+  const handleUpdateGenericRsvps = async (
+    slug: string,
+    nextEntries: GenericMehendiRsvpEntry[],
+    toastMsg = 'Mehendi / Cocktail RSVP updated',
+    hasLegacyGenericRsvps = false
+  ) => {
+    await updateGenericInvitationRsvps(slug, nextEntries, hasLegacyGenericRsvps);
+    showToast(toastMsg);
   };
 
   const handleConfirmDelete = async () => {
@@ -310,7 +338,9 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
     setDeleting(true);
     try {
       const slugToRemove = deleteTarget.slug;
-      const guestLabel = deleteTarget.displayGuestName;
+      const guestLabel = deleteTarget.isGeneric
+        ? formatGenericNicknameDisplay(deleteTarget)
+        : deleteTarget.displayGuestName;
       await deleteInvitation(slugToRemove);
       if (editTarget?.slug === slugToRemove) {
         setEditTarget(null);
@@ -326,8 +356,11 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
   };
 
   return (
-    <div className="relative min-h-screen bg-[#FDF3D0] text-[#231618] flex flex-col overflow-x-clip">
-      {/* Live Animated Pastel-Yellow Ambient Background (shared with main website) */}
+    <div
+      data-testid="studio-dashboard"
+      className="relative min-h-screen bg-[#FDF3D0] text-[#231618] flex flex-col overflow-x-clip"
+    >
+      {/* Live Animated Pastel-Yellow Ambient Background */}
       <StudioFloatingSparkles />
 
       {/* Royal Bengali Maroon Header Banner with Live Rotating Chakras & Subtle Gold Shimmer */}
@@ -357,8 +390,8 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
               <span className="italic font-normal text-[#DFBE7B]">Studio</span>
             </h1>
             <p className="mt-3 text-sm sm:text-[15px] text-[#EAD29F]/85 leading-relaxed">
-              Create a personal invitation page for each guest of Medha &amp; Saptarshi’s wedding.
-              Every page is identical in design — only the names and the celebrations you choose change.
+              Create personalized or reusable generic invitations for Medha &amp; Saptarshi’s wedding.
+              Every page shares the same heirloom design — only the guest names and chosen celebrations change.
             </p>
           </div>
 
@@ -377,6 +410,7 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
             <button
               type="button"
               onClick={() => setCheckRsvpOpen(true)}
+              data-testid="open-check-rsvp-button"
               className="inline-flex items-center gap-2 rounded-xl bg-[#DFBE7B] px-4 py-2.5 text-sm font-semibold text-[#3A070E] hover:bg-[#EAD29F] transition-colors cursor-pointer whitespace-nowrap shadow-sm"
             >
               <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
@@ -394,15 +428,16 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
             <InvitationForm
               side={side}
               isGeneric={isGeneric}
+              genericNickname={genericNickname}
               guestNames={guestNames}
               withFamily={withFamily}
               selectedEventIds={selectedEventIds}
               events={WEDDING_EVENTS}
               validationErrors={validationErrors}
               isSubmitting={isSubmitting}
-              genericResult={genericResult}
               onSideChange={setSide}
               onGenericChange={handleGenericChange}
+              onGenericNicknameChange={handleGenericNicknameChange}
               onGuestNameChange={handleGuestNameChange}
               onAddGuestName={handleAddGuestName}
               onRemoveGuestName={handleRemoveGuestName}
@@ -410,12 +445,10 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
               onToggleEvent={handleToggleEvent}
               onToggleSelectAll={handleToggleSelectAll}
               onSubmit={handleFormSubmit}
-              onPreviewInvite={onPreviewInvite}
-              onNotify={showToast}
             />
           </div>
 
-          {/* Right Column: Newly Generated Invitation Ready Card (only right after generating) + Generated Invitations */}
+          {/* Right Column: Newly Generated Invitation Ready Card + Generated Invitations History */}
           <div className="lg:col-span-7 space-y-6">
             {featuredInvitation && (
               <FeaturedReadyCard
@@ -457,13 +490,13 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
         onSave={handleSaveEdit}
       />
 
-      {/* Check RSVP Overview Modal */}
+      {/* Check RSVP Overview Modal (Mehendi / Cocktail Only, including expanded Generic RSVPs) */}
       <CheckRsvpModal
         isOpen={checkRsvpOpen}
         invitations={invitations}
-        events={WEDDING_EVENTS}
         onClose={() => setCheckRsvpOpen(false)}
-        onUpdateRsvp={handleUpdateRsvp}
+        onUpdatePersonalRsvp={handleUpdatePersonalRsvp}
+        onUpdateGenericRsvps={handleUpdateGenericRsvps}
       />
 
       {/* Delete Confirmation Modal */}
@@ -489,8 +522,10 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
   );
 }
 
+
+
 function readCurrentLocation(): { pathname: string; search: string } {
-  if (typeof window === 'undefined') return { pathname: STUDIO_PATH, search: '' };
+  if (typeof window === 'undefined') return { pathname: '/', search: '' };
   return {
     pathname: window.location.pathname,
     search: window.location.search,
@@ -527,9 +562,7 @@ export default function App() {
     };
 
     const handleHashChange = () => {
-      if (parseInviteSlugFromPath(window.location.pathname) === null) {
-        syncStudioCanonicalUrl();
-      }
+      syncStudioCanonicalUrl();
     };
 
     window.addEventListener('popstate', handlePopState);
@@ -540,14 +573,14 @@ export default function App() {
     };
   }, []);
 
-  const inviteSlug = useMemo(
-    () => parseInviteSlugFromPath(route.pathname),
-    [route.pathname]
+  const resolvedRoute = useMemo(
+    () => resolveAppRoute(route.pathname, route.search),
+    [route.pathname, route.search]
   );
 
-  // When viewing studio, ensure browser address bar is canonical /studio (never /#us-through-the-years)
+  // Normalize ONLY `/studio/` or `/studio#hash` -> `/studio`; never redirect `/` or unknown paths to `/studio`
   useEffect(() => {
-    if (!inviteSlug && typeof window !== 'undefined') {
+    if (resolvedRoute.kind === 'studio' && typeof window !== 'undefined') {
       const targetUrl = getCanonicalStudioTargetUrl(
         window.location.pathname,
         window.location.hash,
@@ -566,7 +599,7 @@ export default function App() {
         );
       }
     }
-  }, [inviteSlug]);
+  }, [resolvedRoute.kind]);
 
   const handlePreviewInvite = (urlOrPath: string) => {
     let nextPathname = urlOrPath;
@@ -577,7 +610,7 @@ export default function App() {
       nextSearch = parsed.search;
     } catch {
       const [pathPart, searchPart] = urlOrPath.split('?');
-      nextPathname = pathPart || STUDIO_PATH;
+      nextPathname = pathPart || '/';
       nextSearch = searchPart ? `?${searchPart}` : '';
     }
 
@@ -604,26 +637,29 @@ export default function App() {
     }
     setOpenedFromStudio(false);
     setRoute({ pathname: STUDIO_PATH, search: '' });
-    document.title = 'Medha Weds Saptarshi — Wedding Invitation Studio';
+    document.title = INVITATION_PAGE_TITLE;
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const showBackToStudio =
-    openedFromStudio ||
-    inviteSlug === 'reference' ||
-    inviteSlug === 'preview-all';
+    resolvedRoute.kind === 'invite' &&
+    (openedFromStudio ||
+      resolvedRoute.slug === 'reference' ||
+      resolvedRoute.slug === 'preview-all');
 
   return (
     <ErrorBoundary>
-      {inviteSlug ? (
+      {resolvedRoute.kind === 'studio' ? (
+        <StudioDashboard onPreviewInvite={handlePreviewInvite} />
+      ) : resolvedRoute.kind === 'invite' ? (
         <GuestInviteView
-          key={inviteSlug}
-          slug={inviteSlug}
+          key={resolvedRoute.slug}
+          slug={resolvedRoute.slug}
           searchOverride={route.search}
           onBackToStudio={showBackToStudio ? handleReturnToStudio : undefined}
         />
       ) : (
-        <StudioDashboard onPreviewInvite={handlePreviewInvite} />
+        <InvalidInviteScreen reason={resolvedRoute.reason} />
       )}
     </ErrorBoundary>
   );

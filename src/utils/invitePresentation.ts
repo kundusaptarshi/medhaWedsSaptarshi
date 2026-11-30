@@ -292,13 +292,18 @@ export interface DeviceSignals {
   platform?: string;
   viewportWidth?: number;
   hasCoarsePointer?: boolean;
+  hasFinePointer?: boolean;
   maxTouchPoints?: number;
+  userAgentDataMobile?: boolean;
 }
 
 /**
  * Pure helper determining whether the current browsing context is a Phone or Tablet
- * (iOS/iPadOS/Android UA, iPadOS desktop-mode Safari, coarse touch pointer up to
- * tablet widths, or mobile/tablet touch viewport) versus a Desktop/Laptop computer.
+ * (iOS/iPadOS/Android UA, iPadOS desktop-mode Safari, or mobile Client Hints) versus
+ * a Desktop/Laptop computer. Desktop OS user agents (Windows, macOS without multi-touch,
+ * Linux without Android, ChromeOS) always resolve as desktop even inside narrow browser
+ * windows, split panes, or touchscreen laptops so desktop always opens standard
+ * `https://www.google.com/maps/search/?api=1&query=...` URLs.
  */
 export function detectMobileDevice(signals: DeviceSignals): boolean {
   const ua = signals.userAgent ?? '';
@@ -319,22 +324,24 @@ export function detectMobileDevice(signals: DeviceSignals): boolean {
     return true;
   }
 
-  const width = signals.viewportWidth;
-
-  // 3. Touch-primary devices (phones and tablets up through landscape iPad Pro 1366px)
-  if (signals.hasCoarsePointer) {
-    if (typeof width !== 'number' || width <= 0 || width <= 1366) {
-      return true;
-    }
-  }
-
-  // 4. Touch-capable mobile & tablet viewports (<= 1024px)
-  if (typeof width === 'number' && width > 0 && width <= 1024 && touchPoints > 0) {
+  // 3. Modern User-Agent Client Hints mobile flag
+  if (signals.userAgentDataMobile === true) {
     return true;
   }
 
-  // 5. Compact phone viewport fallback
-  if (typeof width === 'number' && width > 0 && width <= 640) {
+  // 4. Explicit Desktop OS user agents / platforms (Windows, macOS non-iPad, Linux desktop, ChromeOS)
+  //    Never misclassify desktop computers as mobile due to narrow windows, iframes, or laptop touchscreens.
+  if (
+    /Windows NT|Win32|Win64|WOW64|Macintosh|Mac OS X|CrOS|X11|Linux x86_64|Linux i686/i.test(
+      ua
+    ) ||
+    /Win32|Win64|MacIntel|Linux x86_64/i.test(platform)
+  ) {
+    return false;
+  }
+
+  // 5. Fallback for unknown/empty user agents: only treat as mobile if touch-primary with no fine pointer
+  if (signals.hasCoarsePointer && !signals.hasFinePointer) {
     return true;
   }
 
@@ -349,12 +356,17 @@ export function detectBrowserMobileDevice(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
     return false;
   }
+  const navWithUaData = navigator as Navigator & {
+    userAgentData?: { mobile?: boolean };
+  };
   return detectMobileDevice({
     userAgent: navigator.userAgent,
     platform: navigator.platform,
     viewportWidth: window.innerWidth,
     hasCoarsePointer: window.matchMedia?.('(pointer: coarse)').matches ?? false,
+    hasFinePointer: window.matchMedia?.('(any-pointer: fine)').matches ?? false,
     maxTouchPoints: navigator.maxTouchPoints ?? 0,
+    userAgentDataMobile: navWithUaData.userAgentData?.mobile,
   });
 }
 
