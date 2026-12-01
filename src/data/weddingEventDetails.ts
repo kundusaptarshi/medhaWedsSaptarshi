@@ -83,7 +83,7 @@ interface WeddingEventBaseConfig {
 const BRIDE_HOUSE_DETAILS = {
   side: 'bride' as const,
   sideLabel: "Bride's Side",
-  venueName: "Bride's Family House",
+  venueName: "Utpal's House",
   venueAddress: 'Baranagar, Kolkata',
   directionsUrl:
     'https://www.google.com/maps/search/?api=1&query=Utpal%E2%80%99s+House%2C+32%2F18%2F8%2F1%2C+Neogipara%2C+Ariadaha%2C+Baranagar%2C+West+Bengal+700036',
@@ -213,11 +213,11 @@ const WEDDING_EVENT_CONFIGS: Record<string, WeddingEventBaseConfig> = {
   wedding: {
     id: 'wedding',
     sortOrder: 4,
-    title: 'The Wedding (Biye)',
+    title: 'The Wedding (Bibaho)',
     tabTitle: 'The Wedding',
     subtitle: 'Ulu calls, Saat Paak & Subho Drishti',
     description:
-      'Ulu calls, conch shells, Saat Paak, and a Subho Drishti that seals the deal! Join us for a night of timeless Bengali rituals, vibrant topor and mukut, sacred vows around the fire, and a grand wedding feast as we officially become forever.',
+      'Ulu calls, conch shells, Saat Paak, and a Subho Drishti that seals the deal! Join us for a night of timeless Bengali rituals, vibrant topor and mukut, sacred vows while circling the fire, and a grand wedding feast as we officially become forever.',
     dateLabel: '11/02/2027',
     timeLabel: '6:30 PM onwards',
     startIso: '2027-02-11T18:30:00+05:30',
@@ -243,7 +243,7 @@ const WEDDING_EVENT_CONFIGS: Record<string, WeddingEventBaseConfig> = {
     startIso: '2027-02-13T18:30:00+05:30',
     durationHours: 3,
     dressCode:
-      'Graceful traditional or smart-festive wear—dress effortlessly as we gather for an intimate family afternoon.',
+      'Graceful traditional or smart-festive wear—dress effortlessly as we gather for an intimate family evening.',
     shared: {
       venueName: GROOM_HOUSE_DETAILS.venueName,
       venueAddress: GROOM_HOUSE_DETAILS.venueAddress,
