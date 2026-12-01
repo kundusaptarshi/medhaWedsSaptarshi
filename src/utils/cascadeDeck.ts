@@ -964,3 +964,66 @@ export function computeMobileRopeBottomOffsetPx(
   const safeGap = Math.max(0, Number.isFinite(footerGapPx) ? footerGapPx : 8);
   return Math.ceil(safeFooter + safeGap);
 }
+
+/** Idle scroll-rope pull reaches exactly 70% of the full click pull distance. */
+export const SCROLL_ROPE_IDLE_PULL_RATIO = 0.7;
+
+/** Full click pull distance (100%) in CSS pixels for desktop and compact mobile viewports. */
+export const SCROLL_ROPE_FULL_PULL_PX = {
+  desktop: 20,
+  mobile: 10,
+} as const;
+
+/** Duration (ms) of the full 100% click-pull rope animation before returning to idle. */
+export const SCROLL_ROPE_CLICK_DURATION_MS = 460;
+
+export interface ScrollRopePullMetrics {
+  fullDistancePx: number;
+  idleDistancePx: number;
+  idleRatio: number;
+  clickDurationMs: number;
+}
+
+/**
+ * Returns the exact full (100%) click pull distance and continuous idle (70%) pull
+ * distance for the scroll-up and scroll-down ropes on desktop or compact viewports.
+ */
+export function getScrollRopePullMetrics(
+  isCompactViewport: boolean
+): ScrollRopePullMetrics {
+  const fullDistancePx = isCompactViewport
+    ? SCROLL_ROPE_FULL_PULL_PX.mobile
+    : SCROLL_ROPE_FULL_PULL_PX.desktop;
+  const idleDistancePx =
+    Math.round(fullDistancePx * SCROLL_ROPE_IDLE_PULL_RATIO * 100) / 100;
+  return {
+    fullDistancePx,
+    idleDistancePx,
+    idleRatio: SCROLL_ROPE_IDLE_PULL_RATIO,
+    clickDurationMs: SCROLL_ROPE_CLICK_DURATION_MS,
+  };
+}
+
+export interface ScrollRopeAnimationState {
+  mode: 'idle' | 'pulling';
+  idleAnimationActive: boolean;
+  clickAnimationActive: boolean;
+  peakPullRatio: number;
+}
+
+/**
+ * Resolves mutually exclusive animation state for a single scroll rope so the
+ * continuous 70% idle pull never interferes with the full 100% click pull.
+ */
+export function getScrollRopeAnimationState(
+  clickPullToken: number
+): ScrollRopeAnimationState {
+  const isPulling = Number.isFinite(clickPullToken) && clickPullToken > 0;
+  return {
+    mode: isPulling ? 'pulling' : 'idle',
+    idleAnimationActive: !isPulling,
+    clickAnimationActive: isPulling,
+    peakPullRatio: isPulling ? 1 : SCROLL_ROPE_IDLE_PULL_RATIO,
+  };
+}
+

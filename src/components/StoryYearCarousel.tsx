@@ -113,19 +113,20 @@ export const StoryYearCarousel: React.FC<StoryYearCarouselProps> = ({
       onMouseLeave={() => setIsPaused(false)}
       onFocusCapture={() => setIsPaused(true)}
       onBlurCapture={() => setIsPaused(false)}
-      className="relative w-full max-w-[332px] sm:max-w-[388px] md:max-w-[404px] [@media(min-width:768px)_and_(max-height:840px)]:max-w-[356px] [@media(min-width:768px)_and_(max-height:750px)]:max-w-[318px] [@media(min-width:768px)_and_(max-height:670px)]:max-w-[276px] rounded-xl bg-[#FFF9E2]/95 border border-[#E6D194] shadow-[0_18px_46px_rgba(180,136,56,0.16)] overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7F1924] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FDF3D0]"
+      className="w-full max-w-[300px] sm:max-w-[330px] md:max-w-[350px] [@media(min-width:768px)_and_(max-height:700px)]:max-w-[315px] relative rounded-xl bg-[#FFF9E2]/95 border border-[#E6D194] shadow-[0_18px_46px_rgba(180,136,56,0.16)] overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7F1924] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FDF3D0]"
     >
       <span className="sr-only" aria-live="polite">
         Showing year {activeSlide.year}
       </span>
 
-      {/* Vertical Portrait 3:4 Photo Frame (fits portrait photos naturally without awkward cropping) */}
+      {/* Vertical 3:4 Portrait Photo Frame — fits 3:4 iPhone photos cleanly with zero cropped sides */}
       <div className="p-2 sm:p-2.5 bg-[#FFF9E2]">
         <div
           data-testid="story-carousel-viewport"
+          data-aspect-ratio="3:4"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          className="relative aspect-[3/4] w-full max-h-[48dvh] sm:max-h-[54dvh] md:max-h-[66dvh] border border-[#DFBE7B]/80 bg-[#FDF3D0]/85 overflow-hidden select-none"
+          className="relative aspect-[3/4] w-full border border-[#DFBE7B]/80 bg-[#FDF3D0]/85 overflow-hidden select-none"
         >
           {/* Sliding Horizontal Track */}
           <div
@@ -142,19 +143,10 @@ export const StoryYearCarousel: React.FC<StoryYearCarouselProps> = ({
                   aria-roledescription="slide"
                   aria-label={`${idx + 1} of ${total}: ${slide.year}`}
                   aria-hidden={idx !== safeIndex}
-                  className="relative w-full h-full shrink-0 flex items-center justify-center overflow-hidden"
+                  className="relative w-full h-full shrink-0 flex items-center justify-center overflow-hidden bg-[#FDF3D0]/85"
                 >
                   {showPhoto && slide.imageSrc ? (
                     <>
-                      {/* Soft blurred ambient matte so every vertical or mixed-ratio photo fills edge-to-edge warmth without cropping */}
-                      <img
-                        src={slide.imageSrc}
-                        alt=""
-                        aria-hidden="true"
-                        referrerPolicy="no-referrer"
-                        draggable={false}
-                        className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center scale-110 blur-xl opacity-45"
-                      />
                       <img
                         src={slide.imageSrc}
                         alt={slide.alt}
@@ -166,7 +158,7 @@ export const StoryYearCarousel: React.FC<StoryYearCarouselProps> = ({
                             [slide.id]: true,
                           }))
                         }
-                        className="relative z-10 w-full h-full object-contain object-center"
+                        className="w-full h-full object-contain object-center"
                       />
                       {slide.caption && (
                         <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#231618]/80 via-[#231618]/35 to-transparent px-4 py-3 text-left">

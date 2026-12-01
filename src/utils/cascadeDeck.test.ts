@@ -17,9 +17,12 @@ import {
   getAdjacentSceneIndex,
   getEffectiveSceneScrollBoundary,
   getSceneScrollBoundary,
+  getScrollRopeAnimationState,
+  getScrollRopePullMetrics,
   getScrollRopeVisibility,
   pickActiveCascadeSectionFromOffsets,
   pickMostVisibleSectionId,
+  SCROLL_ROPE_IDLE_PULL_RATIO,
 } from './cascadeDeck';
 
 test('buildInviteCascadeSections returns 6 canonical chapters with Bride & Groom right before Us Through The Years', () => {
@@ -704,3 +707,41 @@ test('computeMobileRopeBottomOffsetPx keeps mobile scroll ropes cleanly above th
   assert.equal(computeMobileRopeBottomOffsetPx(true, 54), 62);
   assert.equal(computeMobileRopeBottomOffsetPx(true, 62.4, 8, 10), 73);
 });
+
+test('getScrollRopePullMetrics enforces exact 70% idle pull distance relative to 100% click pull', () => {
+  const desktop = getScrollRopePullMetrics(false);
+  assert.equal(desktop.idleRatio, SCROLL_ROPE_IDLE_PULL_RATIO);
+  assert.equal(desktop.idleRatio, 0.7);
+  assert.equal(desktop.fullDistancePx, 20);
+  assert.equal(desktop.idleDistancePx, 14);
+  assert.equal(desktop.idleDistancePx / desktop.fullDistancePx, 0.7);
+
+  const mobile = getScrollRopePullMetrics(true);
+  assert.equal(mobile.fullDistancePx, 10);
+  assert.equal(mobile.idleDistancePx, 7);
+  assert.equal(mobile.idleDistancePx / mobile.fullDistancePx, 0.7);
+});
+
+test('getScrollRopeAnimationState keeps idle (70%) and click (100%) animations mutually exclusive', () => {
+  const idle = getScrollRopeAnimationState(0);
+  assert.deepEqual(idle, {
+    mode: 'idle',
+    idleAnimationActive: true,
+    clickAnimationActive: false,
+    peakPullRatio: 0.7,
+  });
+
+  const pulling = getScrollRopeAnimationState(1);
+  assert.deepEqual(pulling, {
+    mode: 'pulling',
+    idleAnimationActive: false,
+    clickAnimationActive: true,
+    peakPullRatio: 1,
+  });
+
+  const retriggered = getScrollRopeAnimationState(3);
+  assert.equal(retriggered.idleAnimationActive, false);
+  assert.equal(retriggered.clickAnimationActive, true);
+  assert.equal(retriggered.peakPullRatio, 1);
+});
+

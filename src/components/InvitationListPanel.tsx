@@ -43,7 +43,6 @@ interface InvitationCardItemProps {
   onEdit: (inv: InvitationRecord) => void;
   onRequestDelete: (inv: InvitationRecord) => void;
   onOpenQrModal: (inv: InvitationRecord) => void;
-  onPreviewInvite?: (urlOrPath: string) => void;
   onNotify?: (message: string) => void;
 }
 
@@ -55,7 +54,6 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
   onEdit,
   onRequestDelete,
   onOpenQrModal,
-  onPreviewInvite,
   onNotify,
 }) => {
   const [qrThumb, setQrThumb] = useState<string>('');
@@ -208,18 +206,15 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
             </a>
 
             <a
-              href={fullUrl}
-              onClick={(e) => {
-                if (onPreviewInvite) {
-                  e.preventDefault();
-                  onPreviewInvite(fullUrl);
-                }
-              }}
-              aria-label={`Preview invitation for ${studioLabel}`}
+              href={displayPath}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid={`open-invitation-${invitation.slug}`}
+              aria-label={`Open invitation for ${studioLabel}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6D194] bg-[#FFF9E2] px-2.5 py-1.5 text-xs font-medium text-[#231618] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] hover:text-[#7F1924] transition-colors whitespace-nowrap"
             >
               <ExternalLink className="w-3.5 h-3.5 text-[#7F1924]" aria-hidden="true" />
-              Preview invitation
+              Open invitation
             </a>
 
             <button
@@ -301,7 +296,6 @@ interface InvitationListPanelProps {
   onSideFilterChange: (val: 'all' | GuestSide) => void;
   onEdit: (inv: InvitationRecord) => void;
   onRequestDelete: (inv: InvitationRecord) => void;
-  onPreviewInvite?: (urlOrPath: string) => void;
   onNotify?: (message: string) => void;
 }
 
@@ -320,7 +314,6 @@ export const InvitationListPanel: React.FC<InvitationListPanelProps> = ({
   onSideFilterChange,
   onEdit,
   onRequestDelete,
-  onPreviewInvite,
   onNotify,
 }) => {
   const [bulkQrModalOpen, setBulkQrModalOpen] = useState(false);
@@ -498,7 +491,6 @@ export const InvitationListPanel: React.FC<InvitationListPanelProps> = ({
               onEdit={onEdit}
               onRequestDelete={onRequestDelete}
               onOpenQrModal={(selected) => setQrModalTarget(selected)}
-              onPreviewInvite={onPreviewInvite}
               onNotify={onNotify}
             />
           ))

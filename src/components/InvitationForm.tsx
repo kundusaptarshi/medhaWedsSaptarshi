@@ -164,7 +164,7 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
             <p className="mt-1.5 text-[11px] text-[#6B5457] leading-relaxed">
               Tracked internally in Studio &amp; Check RSVP as{' '}
               <span className="font-mono font-medium text-[#4D0A14]">
-                {formattedTrackingNickname || 'TMP_<nickname>'}
+                {formattedTrackingNickname || '<nickname>'}
               </span>
               . Never shown on the public guest invitation.
             </p>

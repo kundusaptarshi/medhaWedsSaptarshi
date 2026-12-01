@@ -7,10 +7,7 @@ import { EditInvitationModal } from './components/EditInvitationModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FeaturedReadyCard } from './components/FeaturedReadyCard';
 import { GuestInviteView } from './components/GuestInviteView';
-import {
-  INVITATION_PAGE_TITLE,
-  InvalidInviteScreen,
-} from './components/InvalidInviteScreen';
+import { InvalidInviteScreen } from './components/InvalidInviteScreen';
 import { InvitationForm } from './components/InvitationForm';
 import { InvitationListPanel } from './components/InvitationListPanel';
 import { StudioFloatingSparkles } from './components/StudioFloatingSparkles';
@@ -51,11 +48,7 @@ import {
 } from './utils/eventVideoCache';
 import { parseSideQueryParam } from './utils/invitePresentation';
 
-interface StudioDashboardProps {
-  onPreviewInvite: (urlOrPath: string) => void;
-}
-
-function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
+function StudioDashboard() {
   // Live Firestore Invitations (both personalized & persistent TMP_<nickname> generic invites)
   const [invitations, setInvitations] = useState<InvitationRecord[]>([]);
   const [loadingData, setLoadingData] = useState(true);
@@ -398,14 +391,13 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
           <div className="shrink-0 flex flex-wrap items-center gap-2.5">
             <a
               href="/invite/reference"
-              onClick={(e) => {
-                e.preventDefault();
-                onPreviewInvite('/invite/reference');
-              }}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="open-full-invite-link"
               className="inline-flex items-center gap-2 rounded-xl border border-[#DFBE7B]/50 bg-[#3A070E]/60 px-4 py-2.5 text-sm font-medium text-[#FAF5EC] hover:bg-[#63111D] transition-colors whitespace-nowrap"
             >
               <ExternalLink className="w-4 h-4 text-[#DFBE7B]" aria-hidden="true" />
-              Preview Full Invite
+              Open Full Invite
             </a>
             <button
               type="button"
@@ -454,7 +446,6 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
               <FeaturedReadyCard
                 invitation={featuredInvitation}
                 events={WEDDING_EVENTS}
-                onPreviewInvite={onPreviewInvite}
                 onNotify={showToast}
               />
             )}
@@ -474,7 +465,6 @@ function StudioDashboard({ onPreviewInvite }: StudioDashboardProps) {
               onSideFilterChange={setSideFilter}
               onEdit={handleStartEdit}
               onRequestDelete={(inv) => setDeleteTarget(inv)}
-              onPreviewInvite={onPreviewInvite}
               onNotify={showToast}
             />
           </div>
@@ -534,7 +524,6 @@ function readCurrentLocation(): { pathname: string; search: string } {
 
 export default function App() {
   const [route, setRoute] = useState(readCurrentLocation);
-  const [openedFromStudio, setOpenedFromStudio] = useState(false);
 
   useEffect(() => {
     const syncStudioCanonicalUrl = () => {
@@ -601,62 +590,15 @@ export default function App() {
     }
   }, [resolvedRoute.kind]);
 
-  const handlePreviewInvite = (urlOrPath: string) => {
-    let nextPathname = urlOrPath;
-    let nextSearch = '';
-    try {
-      const parsed = new URL(urlOrPath, window.location.origin);
-      nextPathname = parsed.pathname;
-      nextSearch = parsed.search;
-    } catch {
-      const [pathPart, searchPart] = urlOrPath.split('?');
-      nextPathname = pathPart || '/';
-      nextSearch = searchPart ? `?${searchPart}` : '';
-    }
-
-    try {
-      window.history.pushState(
-        { fromStudio: true },
-        '',
-        `${nextPathname}${nextSearch}`
-      );
-    } catch {
-      // Fall back to pure state routing if iframe restricts history API
-    }
-
-    setOpenedFromStudio(true);
-    setRoute({ pathname: nextPathname, search: nextSearch });
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  };
-
-  const handleReturnToStudio = () => {
-    try {
-      window.history.pushState({ studio: true }, '', STUDIO_PATH);
-    } catch {
-      // Ignore history restrictions in sandboxed iframes
-    }
-    setOpenedFromStudio(false);
-    setRoute({ pathname: STUDIO_PATH, search: '' });
-    document.title = INVITATION_PAGE_TITLE;
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  };
-
-  const showBackToStudio =
-    resolvedRoute.kind === 'invite' &&
-    (openedFromStudio ||
-      resolvedRoute.slug === 'reference' ||
-      resolvedRoute.slug === 'preview-all');
-
   return (
     <ErrorBoundary>
       {resolvedRoute.kind === 'studio' ? (
-        <StudioDashboard onPreviewInvite={handlePreviewInvite} />
+        <StudioDashboard />
       ) : resolvedRoute.kind === 'invite' ? (
         <GuestInviteView
           key={resolvedRoute.slug}
           slug={resolvedRoute.slug}
           searchOverride={route.search}
-          onBackToStudio={showBackToStudio ? handleReturnToStudio : undefined}
         />
       ) : (
         <InvalidInviteScreen reason={resolvedRoute.reason} />

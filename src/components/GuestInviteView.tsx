@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -64,7 +63,9 @@ import {
   getAdjacentSceneIndex,
   getEffectiveSceneScrollBoundary,
   getSceneScrollBoundary,
+  getScrollRopeAnimationState,
   getScrollRopeVisibility,
+  SCROLL_ROPE_CLICK_DURATION_MS,
   type WheelGestureState,
 } from '../utils/cascadeDeck';
 import {
@@ -115,7 +116,6 @@ const BRIDE_PARENTAGE = (
 interface GuestInviteViewProps {
   slug: string;
   searchOverride?: string;
-  onBackToStudio?: () => void;
 }
 
 /**
@@ -130,7 +130,6 @@ interface GuestInviteViewProps {
 export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
   slug,
   searchOverride,
-  onBackToStudio,
 }) => {
   const normalizedSlug = slug.toLowerCase();
   const isLegacyGenericRoute = normalizedSlug === 'generic';
@@ -258,6 +257,23 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
   const transitionFnRef = useRef<(targetIndex: number, immediate?: boolean) => void>(
     () => {}
   );
+  // Per-rope click-pull token (0 = continuous 70% idle pull; >0 = full 100% click pull without idle interference)
+  const [ropeClickPull, setRopeClickPull] = useState<{ up: number; down: number }>({
+    up: 0,
+    down: 0,
+  });
+  const ropePullTimersRef = useRef<{ up: number | null; down: number | null }>({
+    up: null,
+    down: null,
+  });
+
+  useEffect(() => {
+    const timers = ropePullTimersRef.current;
+    return () => {
+      if (timers.up !== null) window.clearTimeout(timers.up);
+      if (timers.down !== null) window.clearTimeout(timers.down);
+    };
+  }, []);
 
   useEffect(() => {
     setNowMs(Date.now());
@@ -517,6 +533,32 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
       }
     },
     [cinemaScenes, jumpToSceneIndex]
+  );
+
+  const handleScrollRopeClick = useCallback(
+    (direction: 'up' | 'down') => {
+      const targetIndex = getAdjacentSceneIndex(
+        activeSceneIndexRef.current,
+        cinemaScenes.length,
+        direction
+      );
+      if (ropePullTimersRef.current[direction] !== null) {
+        window.clearTimeout(ropePullTimersRef.current[direction]);
+      }
+      setRopeClickPull((prev) => ({
+        ...prev,
+        [direction]: prev[direction] + 1,
+      }));
+      ropePullTimersRef.current[direction] = window.setTimeout(() => {
+        ropePullTimersRef.current[direction] = null;
+        setRopeClickPull((prev) => ({
+          ...prev,
+          [direction]: 0,
+        }));
+      }, SCROLL_ROPE_CLICK_DURATION_MS);
+      jumpToSceneIndex(targetIndex);
+    },
+    [cinemaScenes.length, jumpToSceneIndex]
   );
 
   // 60fps Fixed-Viewport Discrete Scene Crossfade + Per-Scene Page-Like Scroll Engine
@@ -1107,19 +1149,6 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
         </div>
       )}
 
-      {/* Discreet Back to Studio control when host previews from dashboard */}
-      {onBackToStudio && (
-        <button
-          type="button"
-          onClick={onBackToStudio}
-          data-testid="back-to-studio-button"
-          className="fixed top-4 left-4 z-[68] inline-flex items-center gap-1.5 rounded-full bg-[#3A070E]/90 border border-[#DFBE7B]/55 px-3.5 py-2 text-xs font-medium text-[#FAF5EC] shadow-lg hover:bg-[#4D0A14] transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="w-3.5 h-3.5 text-[#DFBE7B]" aria-hidden="true" />
-          Back to Studio
-        </button>
-      )}
-
       {/* Floating Top-Right Gramophone Music Controller — hidden on the curtain page; starts on seal click */}
       <FloatingMusicPlayer
         ref={musicPlayerRef}
@@ -1183,7 +1212,14 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
           cinemaScenes.length,
           sealRemoved
         );
-        if (!ropeVisibility.showUp && !ropeVisibility.showDown) return null;
+        const upRopeAnim = getScrollRopeAnimationState(ropeClickPull.up);
+        const downRopeAnim = getScrollRopeAnimationState(ropeClickPull.down);
+        const renderUpRope =
+          ropeVisibility.showUp || (sealRemoved && upRopeAnim.clickAnimationActive);
+        const renderDownRope =
+          ropeVisibility.showDown || (sealRemoved && downRopeAnim.clickAnimationActive);
+
+        if (!renderUpRope && !renderDownRope) return null;
 
         const mobileRopeBottomPx = computeMobileRopeBottomOffsetPx(
           activeSectionId === 'closing',
@@ -1191,6 +1227,19 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
           8,
           8
         );
+
+        const upRopeMotionClass = upRopeAnim.clickAnimationActive
+          ? 'animate-roll-rope-click'
+          : 'animate-roll-rope-idle';
+        const downRopeMotionClass = downRopeAnim.clickAnimationActive
+          ? 'animate-pull-rope-click'
+          : 'animate-pull-rope-idle';
+        const upAnimKey = upRopeAnim.clickAnimationActive
+          ? `up-click-${ropeClickPull.up}`
+          : 'up-idle';
+        const downAnimKey = downRopeAnim.clickAnimationActive
+          ? `down-click-${ropeClickPull.down}`
+          : 'down-idle';
 
         return (
           <div
@@ -1209,28 +1258,33 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
               data-testid="section-scroll-up-slot"
               className="col-start-1 md:col-start-1 md:row-start-1 w-full h-full flex items-center justify-center"
             >
-              {ropeVisibility.showUp && (
+              {renderUpRope && (
                 <button
                   type="button"
-                  onClick={() =>
-                    jumpToSceneIndex(
-                      getAdjacentSceneIndex(activeSceneIndex, cinemaScenes.length, 'up')
-                    )
-                  }
+                  onClick={() => handleScrollRopeClick('up')}
+                  disabled={!ropeVisibility.showUp}
                   data-testid="section-scroll-up-prompt"
+                  data-rope-state={upRopeAnim.mode}
+                  data-rope-pull-ratio={String(upRopeAnim.peakPullRatio)}
                   aria-label="Scroll Up to previous section"
                   title="Scroll Up to previous section"
-                  className="pointer-events-auto group flex flex-col items-center cursor-pointer select-none md:px-1 md:py-1 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]"
+                  className={`${
+                    ropeVisibility.showUp
+                      ? 'pointer-events-auto cursor-pointer'
+                      : 'pointer-events-none'
+                  } group flex flex-col items-center select-none md:px-1 md:py-1 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]`}
                 >
                   {/* Mobile Compact Lockup (< 768px): Larger Coiled Roll-Rope OUTSIDE the Label Box */}
                   <span
                     aria-hidden="true"
-                    className="flex md:hidden items-center gap-1.5"
+                    className="rope-metrics-mobile flex md:hidden items-center gap-1.5"
                   >
                     <svg
+                      key={`mobile-${upAnimKey}`}
                       viewBox="0 0 44 64"
                       data-testid="mobile-scroll-up-rope-svg"
-                      className="animate-roll-rope-up w-7 h-9 shrink-0 overflow-visible drop-shadow-[0_3px_6px_rgba(35,10,14,0.28)]"
+                      data-rope-state={upRopeAnim.mode}
+                      className={`${upRopeMotionClass} w-7 h-9 shrink-0 overflow-visible drop-shadow-[0_3px_6px_rgba(35,10,14,0.28)]`}
                       fill="none"
                     >
                       <circle
@@ -1326,9 +1380,14 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                   {/* Desktop Vertical Coiled Roll Rope (>= 768px) — Rope OUTSIDE Label Box */}
                   <span
                     aria-hidden="true"
-                    className="hidden md:flex animate-roll-rope-up flex-col items-center"
+                    className="rope-metrics-desktop hidden md:flex flex-col items-center"
                   >
-                    <span className="flex flex-col items-center transition-transform duration-200 group-hover:-translate-y-1.5 group-active:-translate-y-2.5">
+                    <span
+                      key={`desktop-${upAnimKey}`}
+                      data-testid="desktop-scroll-up-rope-motion"
+                      data-rope-state={upRopeAnim.mode}
+                      className={`${upRopeMotionClass} flex flex-col items-center`}
+                    >
                       <span
                         className={`mb-1.5 inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[8.5px] lg:text-[9px] font-semibold tracking-[0.09em] lg:tracking-[0.11em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
                           isActiveMaroon
@@ -1442,23 +1501,26 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
               data-testid="section-scroll-down-slot"
               className="col-start-2 md:col-start-1 md:row-start-2 w-full h-full flex items-center justify-center"
             >
-              {ropeVisibility.showDown && (
+              {renderDownRope && (
                 <button
                   type="button"
-                  onClick={() =>
-                    jumpToSceneIndex(
-                      getAdjacentSceneIndex(activeSceneIndex, cinemaScenes.length, 'down')
-                    )
-                  }
+                  onClick={() => handleScrollRopeClick('down')}
+                  disabled={!ropeVisibility.showDown}
                   data-testid="section-scroll-prompt"
+                  data-rope-state={downRopeAnim.mode}
+                  data-rope-pull-ratio={String(downRopeAnim.peakPullRatio)}
                   aria-label="Scroll Down to next section"
                   title="Scroll Down to next section"
-                  className="pointer-events-auto group flex flex-col items-center cursor-pointer select-none md:px-1 md:py-1 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]"
+                  className={`${
+                    ropeVisibility.showDown
+                      ? 'pointer-events-auto cursor-pointer'
+                      : 'pointer-events-none'
+                  } group flex flex-col items-center select-none md:px-1 md:py-1 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]`}
                 >
                   {/* Mobile Compact Lockup (< 768px): Larger Braided Pull-Rope OUTSIDE the Label Box */}
                   <span
                     aria-hidden="true"
-                    className="flex md:hidden items-center gap-1.5"
+                    className="rope-metrics-mobile flex md:hidden items-center gap-1.5"
                   >
                     <span
                       data-testid="mobile-scroll-down-label-box"
@@ -1476,9 +1538,11 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                       />
                     </span>
                     <svg
+                      key={`mobile-${downAnimKey}`}
                       viewBox="0 0 36 96"
                       data-testid="mobile-scroll-down-rope-svg"
-                      className="animate-pull-rope-tug w-6 h-10 shrink-0 overflow-visible drop-shadow-[0_3px_6px_rgba(35,10,14,0.28)]"
+                      data-rope-state={downRopeAnim.mode}
+                      className={`${downRopeMotionClass} w-6 h-10 shrink-0 overflow-visible drop-shadow-[0_3px_6px_rgba(35,10,14,0.28)]`}
                       fill="none"
                     >
                       <circle
@@ -1540,7 +1604,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                   {/* Desktop Vertical Braided Pull Rope + Royal Tassel (>= 768px) — Rope OUTSIDE Label Box */}
                   <span
                     aria-hidden="true"
-                    className="hidden md:flex flex-col items-center"
+                    className="rope-metrics-desktop hidden md:flex flex-col items-center"
                   >
                     <span
                       className={`relative z-10 w-3.5 h-3.5 rounded-full border-2 shadow-sm transition-colors ${
@@ -1549,8 +1613,16 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                           : 'border-[#9E2A2B] bg-[#FFF9E2]'
                       }`}
                     />
-                    <span className="animate-pull-rope-tug -mt-0.5 flex flex-col items-center">
-                      <span className="flex flex-col items-center transition-transform duration-200 group-hover:translate-y-1.5 group-active:translate-y-2.5">
+                    <span
+                      className="-mt-1.5 flex flex-col items-center"
+                      style={{ clipPath: 'inset(0px -48px -48px -48px)' }}
+                    >
+                      <span
+                        key={`desktop-${downAnimKey}`}
+                        data-testid="desktop-scroll-down-rope-motion"
+                        data-rope-state={downRopeAnim.mode}
+                        className={`${downRopeMotionClass} flex flex-col items-center`}
+                      >
                         <svg
                           viewBox="0 0 36 108"
                           data-testid="desktop-scroll-down-rope-svg"
@@ -1558,13 +1630,13 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                           fill="none"
                         >
                           <path
-                            d="M18 2 V62"
+                            d="M18 -24 V62"
                             stroke={isActiveMaroon ? '#DFBE7B' : '#8C1D28'}
                             strokeWidth="3.5"
                             strokeLinecap="round"
                           />
                           <path
-                            d="M15.2 8 L20.8 14 M15.2 18 L20.8 24 M15.2 28 L20.8 34 M15.2 38 L20.8 44 M15.2 48 L20.8 54"
+                            d="M15.2 -22 L20.8 -16 M15.2 -12 L20.8 -6 M15.2 -2 L20.8 4 M15.2 8 L20.8 14 M15.2 18 L20.8 24 M15.2 28 L20.8 34 M15.2 38 L20.8 44 M15.2 48 L20.8 54"
                             stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
                             strokeWidth="1.35"
                             strokeLinecap="round"
@@ -2269,9 +2341,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                   }}
                   className={`w-full ${
                     ev.combinedSides ? 'max-w-4xl' : 'max-w-2xl'
-                  } mx-auto h-full overflow-hidden flex flex-col justify-center px-3 sm:px-6 md:px-[116px] lg:px-[132px] ${
-                    onBackToStudio ? 'pt-[68px] sm:pt-[44px]' : 'pt-[34px] sm:pt-[44px]'
-                  } pb-[106px] md:pb-[58px]`}
+                  } mx-auto h-full overflow-hidden flex flex-col justify-center px-3 sm:px-6 md:px-[116px] lg:px-[132px] pt-[34px] sm:pt-[44px] pb-[106px] md:pb-[58px]`}
                 >
                   <div
                     data-parallax-section={sceneId}
@@ -2567,9 +2637,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
             {/* Fixed Top Editorial Chapter Header */}
             <div
               data-testid="celebrations-fixed-header"
-              className={`shrink-0 mx-4 sm:mx-16 md:mx-[108px] lg:mx-[122px] pb-1 px-2 flex items-center justify-center bg-gradient-to-b from-[#FDF3D0]/95 via-[#FDF3D0]/80 to-transparent ${
-                onBackToStudio ? 'pt-[46px] sm:pt-3.5' : 'pt-2.5 sm:pt-3.5'
-              }`}
+              className="shrink-0 mx-4 sm:mx-16 md:mx-[108px] lg:mx-[122px] pt-2.5 sm:pt-3.5 pb-1 px-2 flex items-center justify-center bg-gradient-to-b from-[#FDF3D0]/95 via-[#FDF3D0]/80 to-transparent"
             >
               <h2 className="text-[11px] sm:text-xs font-semibold tracking-[0.28em] uppercase text-[#9E2A2B] whitespace-nowrap shrink-0">
                 The Celebrations

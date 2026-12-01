@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeStoryPhotoContainRect,
   DEFAULT_CAROUSEL_AUTOPLAY_MS,
   formatSlideCounter,
   getStoryPhotoPath,
   resolveSwipeDirection,
   stepSlideIndex,
+  STORY_CAROUSEL_ASPECT_HEIGHT,
+  STORY_CAROUSEL_ASPECT_RATIO,
+  STORY_CAROUSEL_ASPECT_WIDTH,
   STORY_CAROUSEL_SLIDES,
   wrapSlideIndex,
 } from './storyCarousel';
@@ -66,3 +70,31 @@ test('resolveSwipeDirection detects horizontal swipes and ignores vertical scrol
   assert.equal(resolveSwipeDirection(-20, 4), null);
   assert.equal(resolveSwipeDirection(-50, 85), null);
 });
+
+test('3:4 carousel aspect ratio matches 3024x4032 photos and never crops photo sides', () => {
+  assert.equal(STORY_CAROUSEL_ASPECT_WIDTH, 3);
+  assert.equal(STORY_CAROUSEL_ASPECT_HEIGHT, 4);
+  assert.equal(STORY_CAROUSEL_ASPECT_RATIO, 3024 / 4032);
+
+  // Exact 3024x4032 photo fills 100% width and 100% height inside a 3:4 frame with 0 crop
+  const exact34 = computeStoryPhotoContainRect(3024, 4032, 360, 480);
+  assert.equal(exact34.width, 360);
+  assert.equal(exact34.height, 480);
+  assert.equal(exact34.horizontalCropPx, 0);
+  assert.equal(exact34.fillsFullWidth, true);
+
+  // Wider 4:5 photo (e.g. 1280x1600) preserves 100% full width with zero side cropping
+  const wider45 = computeStoryPhotoContainRect(1280, 1600, 360, 480);
+  assert.equal(wider45.width, 360);
+  assert.equal(wider45.height, 450);
+  assert.equal(wider45.horizontalCropPx, 0);
+  assert.equal(wider45.fillsFullWidth, true);
+
+  // Landscape 4:3 photo also preserves full width with zero side cropping
+  const landscape = computeStoryPhotoContainRect(4032, 3024, 360, 480);
+  assert.equal(landscape.width, 360);
+  assert.equal(landscape.height, 270);
+  assert.equal(landscape.horizontalCropPx, 0);
+  assert.equal(landscape.fillsFullWidth, true);
+});
+

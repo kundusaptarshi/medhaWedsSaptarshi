@@ -117,3 +117,69 @@ export function resolveSwipeDirection(
   if (Math.abs(deltaX) <= Math.abs(deltaY)) return null;
   return deltaX < 0 ? 'next' : 'prev';
 }
+
+/** Strict 3:4 portrait frame dimensions matching 3024x4032 px photos. */
+export const STORY_CAROUSEL_ASPECT_WIDTH = 3;
+export const STORY_CAROUSEL_ASPECT_HEIGHT = 4;
+export const STORY_CAROUSEL_ASPECT_RATIO =
+  STORY_CAROUSEL_ASPECT_WIDTH / STORY_CAROUSEL_ASPECT_HEIGHT;
+
+export interface StoryPhotoContainRect {
+  width: number;
+  height: number;
+  horizontalCropPx: number;
+  verticalCropPx: number;
+  fillsFullWidth: boolean;
+}
+
+/**
+ * Computes the rendered dimensions of a photo inside a 3:4 carousel viewport
+ * using contain framing so the left and right sides are never cropped.
+ */
+export function computeStoryPhotoContainRect(
+  naturalWidth: number,
+  naturalHeight: number,
+  frameWidth: number,
+  frameHeight: number
+): StoryPhotoContainRect {
+  if (
+    !Number.isFinite(naturalWidth) ||
+    !Number.isFinite(naturalHeight) ||
+    !Number.isFinite(frameWidth) ||
+    !Number.isFinite(frameHeight) ||
+    naturalWidth <= 0 ||
+    naturalHeight <= 0 ||
+    frameWidth <= 0 ||
+    frameHeight <= 0
+  ) {
+    return {
+      width: 0,
+      height: 0,
+      horizontalCropPx: 0,
+      verticalCropPx: 0,
+      fillsFullWidth: false,
+    };
+  }
+
+  const imageRatio = naturalWidth / naturalHeight;
+  const frameRatio = frameWidth / frameHeight;
+
+  let width: number;
+  let height: number;
+  if (imageRatio >= frameRatio) {
+    width = frameWidth;
+    height = frameWidth / imageRatio;
+  } else {
+    height = frameHeight;
+    width = frameHeight * imageRatio;
+  }
+
+  return {
+    width,
+    height,
+    horizontalCropPx: 0,
+    verticalCropPx: 0,
+    fillsFullWidth: Math.abs(width - frameWidth) < 0.01,
+  };
+}
+

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, Printer, Share2 } from 'lucide-react';
 import type { InvitationRecord, WeddingEvent } from '../types';
 import {
+  buildBrandedDisplayPath,
   buildInvitationUrl,
   buildWhatsAppShareUrl,
   formatGenericNicknameDisplay,
@@ -19,14 +20,12 @@ import { AlpanaMandala } from './AlpanaOrnaments';
 interface FeaturedReadyCardProps {
   invitation: InvitationRecord;
   events: WeddingEvent[];
-  onPreviewInvite?: (urlOrPath: string) => void;
   onNotify?: (message: string) => void;
 }
 
 export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
   invitation,
   events,
-  onPreviewInvite,
   onNotify,
 }) => {
   const [qrPreviewUrl, setQrPreviewUrl] = useState<string>('');
@@ -38,6 +37,7 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
     ? formatGenericNicknameDisplay(invitation)
     : invitation.displayGuestName;
   const fullUrl = buildInvitationUrl(invitation.slug);
+  const openInviteHref = buildBrandedDisplayPath(invitation.slug);
   const invitedEvents = resolveInvitedEvents(invitation.eventIds, events);
   const whatsappUrl = buildWhatsAppShareUrl(studioTitle, fullUrl);
 
@@ -164,17 +164,15 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
           </a>
 
           <a
-            href={fullUrl}
-            onClick={(e) => {
-              if (onPreviewInvite) {
-                e.preventDefault();
-                onPreviewInvite(fullUrl);
-              }
-            }}
+            href={openInviteHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="featured-open-invitation"
+            aria-label={`Open invitation for ${studioTitle}`}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFBE7B]/35 px-3.5 py-2 text-xs font-medium text-[#FAF5EC] hover:bg-[#63111D] transition-colors whitespace-nowrap"
           >
             <ExternalLink className="w-3.5 h-3.5 text-[#DFBE7B]" aria-hidden="true" />
-            Preview invitation
+            Open invitation
           </a>
         </div>
 
