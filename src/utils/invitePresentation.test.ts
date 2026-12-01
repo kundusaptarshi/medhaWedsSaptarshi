@@ -41,7 +41,7 @@ test('getAllWeddingEventDetails resolves all 6 events in 2027 with Bride Haldi a
       'Mehendi & Cocktail',
       'Aiburobhat',
       'Haldi (Gaye Holud)',
-      'The Wedding (Bibaho)',
+      'The Wedding (Biye)',
       'Boubhat',
       'Reception',
     ]
@@ -104,14 +104,14 @@ test('getAllWeddingEventDetails resolves all 6 events in 2027 with Bride Haldi a
     ['Women', 'Men']
   );
 
-  // Event 2: Aiburobhat (Utpal's House vs Sudhantar + strict single-person copy)
+  // Event 2: Aiburobhat (Bhattacharya Family House vs Sudhantar + strict single-person copy)
   const brideAiburo = brideEvents[1];
   const groomAiburo = groomEvents[1];
   const genericAiburo = genericEvents[1];
   assert.equal(brideAiburo.sideSpecific, true);
   assert.equal(
     formatEventLocationLine(brideAiburo),
-    "Utpal's House, Baranagar, Kolkata"
+    "Bhattacharya Family House, Baranagar, Kolkata"
   );
   assert.equal(
     brideAiburo.directionsUrl,

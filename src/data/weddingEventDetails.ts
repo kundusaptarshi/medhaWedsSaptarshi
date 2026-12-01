@@ -83,7 +83,7 @@ interface WeddingEventBaseConfig {
 const BRIDE_HOUSE_DETAILS = {
   side: 'bride' as const,
   sideLabel: "Bride's Side",
-  venueName: "Utpal's House",
+  venueName: "Bhattacharya Family House",
   venueAddress: 'Baranagar, Kolkata',
   directionsUrl:
     'https://www.google.com/maps/search/?api=1&query=Utpal%E2%80%99s+House%2C+32%2F18%2F8%2F1%2C+Neogipara%2C+Ariadaha%2C+Baranagar%2C+West+Bengal+700036',
@@ -213,7 +213,7 @@ const WEDDING_EVENT_CONFIGS: Record<string, WeddingEventBaseConfig> = {
   wedding: {
     id: 'wedding',
     sortOrder: 4,
-    title: 'The Wedding (Bibaho)',
+    title: 'The Wedding (Biye)',
     tabTitle: 'The Wedding',
     subtitle: 'Ulu calls, Saat Paak & Subho Drishti',
     description:
