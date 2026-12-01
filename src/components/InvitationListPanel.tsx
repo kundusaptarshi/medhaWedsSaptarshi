@@ -275,9 +275,11 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
           ) : (
             <div className="w-full aspect-square bg-[#F2E9DA] rounded animate-pulse" />
           )}
-          <span className="mt-1 block font-editorial text-[11px] font-semibold text-[#4D0A14] leading-tight line-clamp-2">
-            {isGeneric ? 'Generic' : invitation.displayGuestName}
-          </span>
+          {!isGeneric && (
+            <span className="mt-1 block font-editorial text-[11px] font-semibold text-[#4D0A14] leading-tight line-clamp-2">
+              {invitation.displayGuestName}
+            </span>
+          )}
         </button>
       </div>
     </article>

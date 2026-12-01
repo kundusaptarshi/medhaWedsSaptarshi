@@ -161,9 +161,11 @@ export const QrPreviewModal: React.FC<QrPreviewModalProps> = ({
             ) : (
               <div className="w-full aspect-square rounded bg-[#F2E9DA] animate-pulse" />
             )}
-            <p className="mt-2.5 font-editorial text-base font-semibold text-[#4D0A14] leading-snug break-words">
-              {isGeneric ? 'Generic Invite' : invitation.displayGuestName}
-            </p>
+            {!isGeneric && (
+              <p className="mt-2.5 font-editorial text-base font-semibold text-[#4D0A14] leading-snug break-words">
+                {invitation.displayGuestName}
+              </p>
+            )}
           </div>
 
           <p className="mt-3.5 rounded-lg border border-[#E6D194]/80 bg-[#FFFDF0] px-3 py-2 font-mono text-[11px] text-[#4C373A] break-all select-all">

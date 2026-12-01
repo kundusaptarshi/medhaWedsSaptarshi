@@ -197,9 +197,11 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
             ) : (
               <div className="w-full aspect-square bg-[#F2E9DA] animate-pulse rounded" />
             )}
-            <p className="mt-2 font-editorial text-sm font-semibold text-[#4D0A14] leading-snug break-words">
-              {isGeneric ? 'Generic Invite' : invitation.displayGuestName}
-            </p>
+            {!isGeneric && (
+              <p className="mt-2 font-editorial text-sm font-semibold text-[#4D0A14] leading-snug break-words">
+                {invitation.displayGuestName}
+              </p>
+            )}
           </div>
 
           {/* Single Print QR (PNG) Option */}

@@ -1202,7 +1202,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                   }
                 : undefined
             }
-            className="fixed inset-x-0 z-[56] mx-auto w-full max-w-[304px] px-3 grid grid-cols-2 gap-2.5 justify-items-center items-center pointer-events-none md:left-auto md:right-2 lg:right-3 md:top-1/2 md:-translate-y-1/2 md:bottom-auto md:mx-0 md:px-0 md:max-w-none md:w-[84px] lg:w-[92px] md:grid-cols-1 md:grid-rows-[104px_118px] lg:grid-rows-[114px_130px] md:gap-2"
+            className="fixed inset-x-0 z-[56] mx-auto w-full max-w-[336px] px-2 grid grid-cols-2 gap-2 justify-items-center items-center pointer-events-none md:left-auto md:right-2 lg:right-3 md:top-1/2 md:-translate-y-1/2 md:bottom-auto md:mx-0 md:px-0 md:max-w-none md:w-[92px] lg:w-[100px] md:grid-cols-1 md:grid-rows-[122px_138px] lg:grid-rows-[134px_152px] md:gap-2.5"
           >
             {/* Fixed Slot 1 (Mobile Left / Desktop Top): Scroll Up Coiled Roll Rope */}
             <div
@@ -1222,83 +1222,115 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                   title="Scroll Up to previous section"
                   className="pointer-events-auto group flex flex-col items-center cursor-pointer select-none md:px-1 md:py-1 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]"
                 >
-                  {/* Mobile Compact Horizontal Heirloom Roll-Rope Badge (< 768px) */}
+                  {/* Mobile Compact Lockup (< 768px): Larger Coiled Roll-Rope OUTSIDE the Label Box */}
                   <span
                     aria-hidden="true"
-                    className={`flex md:hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[9.5px] font-semibold tracking-[0.1em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
-                      isActiveMaroon
-                        ? 'bg-[#2E050A]/92 border-[#DFBE7B]/55 text-[#FAF5EC] active:bg-[#3A070E]'
-                        : 'bg-[#FFF9E2]/96 border-[#C89D54]/80 text-[#4D0A14] active:bg-[#F9E8AE]'
-                    }`}
+                    className="flex md:hidden items-center gap-1.5"
                   >
                     <svg
-                      viewBox="0 0 44 56"
-                      className="animate-roll-rope-up w-4 h-5 shrink-0 overflow-visible"
+                      viewBox="0 0 44 64"
+                      data-testid="mobile-scroll-up-rope-svg"
+                      className="animate-roll-rope-up w-7 h-9 shrink-0 overflow-visible drop-shadow-[0_3px_6px_rgba(35,10,14,0.28)]"
                       fill="none"
                     >
                       <circle
                         cx="4.5"
-                        cy="15"
-                        r="3"
+                        cy="16"
+                        r="3.2"
                         fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
                         stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
                         strokeWidth="1.2"
                       />
                       <circle
                         cx="39.5"
-                        cy="15"
-                        r="3"
+                        cy="16"
+                        r="3.2"
                         fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
                         stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
                         strokeWidth="1.2"
                       />
                       <rect
+                        x="6.5"
+                        y="13.5"
+                        width="31"
+                        height="5"
+                        rx="2.5"
+                        fill={isActiveMaroon ? '#DFBE7B' : '#7F1924'}
+                        stroke={isActiveMaroon ? '#5C101B' : '#DFBE7B'}
+                        strokeWidth="1"
+                      />
+                      <rect
                         x="10"
-                        y="7"
+                        y="7.5"
                         width="24"
-                        height="16"
-                        rx="6"
+                        height="17"
+                        rx="6.5"
                         fill={isActiveMaroon ? '#C89D54' : '#8C1D28'}
                         stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
-                        strokeWidth="1.5"
+                        strokeWidth="1.4"
                       />
                       <path
-                        d="M15 8.5 L13.5 21.5 M22 8 L20.5 22 M29 8.5 L27.5 21.5"
+                        d="M14.5 9 L13 23 M22 8.5 L20.5 23.5 M29.5 9 L28 23"
                         stroke={isActiveMaroon ? '#FFF3D1' : '#F3DA99'}
                         strokeWidth="1.6"
                         strokeLinecap="round"
                       />
+                      <rect
+                        x="17.5"
+                        y="24.5"
+                        width="9"
+                        height="4.5"
+                        rx="2"
+                        fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
+                        stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
+                        strokeWidth="1"
+                      />
                       <path
-                        d="M22 24 V48"
+                        d="M22 29 V54"
                         stroke={isActiveMaroon ? '#DFBE7B' : '#8C1D28'}
                         strokeWidth="3.8"
                         strokeLinecap="round"
                       />
+                      <path
+                        d="M19.2 35 L24.8 40 M19.2 43 L24.8 48"
+                        stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
+                        strokeWidth="1.35"
+                        strokeLinecap="round"
+                      />
                       <circle
                         cx="22"
-                        cy="50"
-                        r="4"
+                        cy="56.5"
+                        r="4.2"
                         fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
                         stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
                         strokeWidth="1.2"
                       />
                     </svg>
-                    <ChevronUp
-                      className={`w-3 h-3 shrink-0 ${
-                        isActiveMaroon ? 'text-[#DFBE7B]' : 'text-[#9E2A2B]'
+                    <span
+                      data-testid="mobile-scroll-up-label-box"
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[9.5px] font-semibold tracking-[0.1em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
+                        isActiveMaroon
+                          ? 'bg-[#2E050A]/92 border-[#DFBE7B]/55 text-[#FAF5EC] active:bg-[#3A070E]'
+                          : 'bg-[#FFF9E2]/96 border-[#C89D54]/80 text-[#4D0A14] active:bg-[#F9E8AE]'
                       }`}
-                    />
-                    <span>Scroll Up</span>
+                    >
+                      <ChevronUp
+                        className={`w-3 h-3 shrink-0 ${
+                          isActiveMaroon ? 'text-[#DFBE7B]' : 'text-[#9E2A2B]'
+                        }`}
+                      />
+                      <span>Scroll Up</span>
+                    </span>
                   </span>
 
-                  {/* Desktop Vertical Coiled Roll Rope (>= 768px) */}
+                  {/* Desktop Vertical Coiled Roll Rope (>= 768px) — Rope OUTSIDE Label Box */}
                   <span
                     aria-hidden="true"
                     className="hidden md:flex animate-roll-rope-up flex-col items-center"
                   >
                     <span className="flex flex-col items-center transition-transform duration-200 group-hover:-translate-y-1.5 group-active:-translate-y-2.5">
                       <span
-                        className={`mb-1 inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[8px] lg:text-[8.5px] font-semibold tracking-[0.09em] lg:tracking-[0.11em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
+                        className={`mb-1.5 inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[8.5px] lg:text-[9px] font-semibold tracking-[0.09em] lg:tracking-[0.11em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
                           isActiveMaroon
                             ? 'bg-[#2E050A]/88 border-[#DFBE7B]/55 text-[#FAF5EC] group-hover:bg-[#3A070E] group-hover:border-[#F3DA99]'
                             : 'bg-[#FFF9E2]/95 border-[#C89D54]/75 text-[#4D0A14] group-hover:bg-[#F9E8AE] group-hover:border-[#9E2A2B]/65'
@@ -1315,7 +1347,8 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
 
                       <svg
                         viewBox="0 0 44 80"
-                        className="w-8 h-[60px] lg:w-9 lg:h-[70px] overflow-visible drop-shadow-[0_4px_8px_rgba(35,10,14,0.28)]"
+                        data-testid="desktop-scroll-up-rope-svg"
+                        className="w-10 h-[76px] lg:w-11 lg:h-[86px] overflow-visible drop-shadow-[0_4px_8px_rgba(35,10,14,0.28)]"
                         fill="none"
                       >
                         <circle
@@ -1422,66 +1455,95 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                   title="Scroll Down to next section"
                   className="pointer-events-auto group flex flex-col items-center cursor-pointer select-none md:px-1 md:py-1 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B]"
                 >
-                  {/* Mobile Compact Horizontal Heirloom Pull-Rope Badge (< 768px) */}
+                  {/* Mobile Compact Lockup (< 768px): Larger Braided Pull-Rope OUTSIDE the Label Box */}
                   <span
                     aria-hidden="true"
-                    className={`flex md:hidden items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[9.5px] font-semibold tracking-[0.1em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
-                      isActiveMaroon
-                        ? 'bg-[#2E050A]/92 border-[#DFBE7B]/55 text-[#FAF5EC] active:bg-[#3A070E]'
-                        : 'bg-[#FFF9E2]/96 border-[#C89D54]/80 text-[#4D0A14] active:bg-[#F9E8AE]'
-                    }`}
+                    className="flex md:hidden items-center gap-1.5"
                   >
+                    <span
+                      data-testid="mobile-scroll-down-label-box"
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[9.5px] font-semibold tracking-[0.1em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
+                        isActiveMaroon
+                          ? 'bg-[#2E050A]/92 border-[#DFBE7B]/55 text-[#FAF5EC] active:bg-[#3A070E]'
+                          : 'bg-[#FFF9E2]/96 border-[#C89D54]/80 text-[#4D0A14] active:bg-[#F9E8AE]'
+                      }`}
+                    >
+                      <span>Scroll Down</span>
+                      <ChevronDown
+                        className={`w-3 h-3 shrink-0 ${
+                          isActiveMaroon ? 'text-[#DFBE7B]' : 'text-[#9E2A2B]'
+                        }`}
+                      />
+                    </span>
                     <svg
-                      viewBox="0 0 36 86"
-                      className="animate-pull-rope-tug w-3.5 h-5 shrink-0 overflow-visible"
+                      viewBox="0 0 36 96"
+                      data-testid="mobile-scroll-down-rope-svg"
+                      className="animate-pull-rope-tug w-6 h-10 shrink-0 overflow-visible drop-shadow-[0_3px_6px_rgba(35,10,14,0.28)]"
                       fill="none"
                     >
                       <circle
                         cx="18"
                         cy="8"
-                        r="5.5"
+                        r="5.2"
                         fill={isActiveMaroon ? '#3A070E' : '#FFF9E2'}
                         stroke={isActiveMaroon ? '#F3DA99' : '#9E2A2B'}
-                        strokeWidth="2.5"
+                        strokeWidth="2.4"
                       />
                       <path
-                        d="M18 14 V48"
+                        d="M18 14 V54"
                         stroke={isActiveMaroon ? '#DFBE7B' : '#8C1D28'}
                         strokeWidth="4.2"
                         strokeLinecap="round"
                       />
+                      <path
+                        d="M15.2 20 L20.8 26 M15.2 30 L20.8 36 M15.2 40 L20.8 46"
+                        stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
+                        strokeWidth="1.45"
+                        strokeLinecap="round"
+                      />
+                      <rect
+                        x="13.5"
+                        y="52.5"
+                        width="9"
+                        height="5.5"
+                        rx="2.5"
+                        fill={isActiveMaroon ? '#F3DA99' : '#C89D54'}
+                        stroke={isActiveMaroon ? '#5C101B' : '#4D0A14'}
+                        strokeWidth="1"
+                      />
                       <ellipse
                         cx="18"
-                        cy="53"
+                        cy="62.5"
                         rx="6.5"
-                        ry="5"
+                        ry="5.2"
                         fill={isActiveMaroon ? '#DFBE7B' : '#7F1924'}
                         stroke={isActiveMaroon ? '#FFF3D1' : '#DFBE7B'}
-                        strokeWidth="1.4"
+                        strokeWidth="1.3"
                       />
                       <path
-                        d="M12.5 58 L9 81 C12.5 83.5 15.2 84.5 18 84.5 C20.8 84.5 23.5 83.5 27 81 L23.5 58 Z"
+                        d="M12.5 68 L9 91 C12.5 93.5 15.2 94.5 18 94.5 C20.8 94.5 23.5 93.5 27 91 L23.5 68 Z"
                         fill={isActiveMaroon ? '#C89D54' : '#9E2A2B'}
                         stroke={isActiveMaroon ? '#F3DA99' : '#DFBE7B'}
-                        strokeWidth="1.3"
+                        strokeWidth="1.25"
                         strokeLinejoin="round"
                       />
+                      <path
+                        d="M14.5 70 L12.5 91.5 M16.8 70 L16.2 93.5 M19.2 70 L19.8 93.5 M21.5 70 L23.5 91.5"
+                        stroke={isActiveMaroon ? '#5C101B' : '#F3DA99'}
+                        strokeWidth="0.95"
+                        strokeLinecap="round"
+                        opacity="0.7"
+                      />
                     </svg>
-                    <span>Scroll Down</span>
-                    <ChevronDown
-                      className={`w-3 h-3 shrink-0 ${
-                        isActiveMaroon ? 'text-[#DFBE7B]' : 'text-[#9E2A2B]'
-                      }`}
-                    />
                   </span>
 
-                  {/* Desktop Vertical Braided Pull Rope + Royal Tassel (>= 768px) */}
+                  {/* Desktop Vertical Braided Pull Rope + Royal Tassel (>= 768px) — Rope OUTSIDE Label Box */}
                   <span
                     aria-hidden="true"
                     className="hidden md:flex flex-col items-center"
                   >
                     <span
-                      className={`relative z-10 w-3 h-3 rounded-full border-2 shadow-sm transition-colors ${
+                      className={`relative z-10 w-3.5 h-3.5 rounded-full border-2 shadow-sm transition-colors ${
                         isActiveMaroon
                           ? 'border-[#F3DA99] bg-[#3A070E]'
                           : 'border-[#9E2A2B] bg-[#FFF9E2]'
@@ -1491,7 +1553,8 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                       <span className="flex flex-col items-center transition-transform duration-200 group-hover:translate-y-1.5 group-active:translate-y-2.5">
                         <svg
                           viewBox="0 0 36 108"
-                          className="w-7 h-[68px] lg:w-8 lg:h-[78px] overflow-visible drop-shadow-[0_4px_8px_rgba(35,10,14,0.28)]"
+                          data-testid="desktop-scroll-down-rope-svg"
+                          className="w-9 h-[84px] lg:w-10 lg:h-[96px] overflow-visible drop-shadow-[0_4px_8px_rgba(35,10,14,0.28)]"
                           fill="none"
                         >
                           <path
@@ -1550,7 +1613,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                         </svg>
 
                         <span
-                          className={`mt-1 inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[8px] lg:text-[8.5px] font-semibold tracking-[0.09em] lg:tracking-[0.11em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
+                          className={`mt-1.5 inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[8.5px] lg:text-[9px] font-semibold tracking-[0.09em] lg:tracking-[0.11em] uppercase whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors ${
                             isActiveMaroon
                               ? 'bg-[#2E050A]/88 border-[#DFBE7B]/55 text-[#FAF5EC] group-hover:bg-[#3A070E] group-hover:border-[#F3DA99]'
                               : 'bg-[#FFF9E2]/95 border-[#C89D54]/75 text-[#4D0A14] group-hover:bg-[#F9E8AE] group-hover:border-[#9E2A2B]/65'

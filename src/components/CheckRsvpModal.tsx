@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Download,
@@ -98,6 +99,16 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, savingRowKey, onClose]);
+
+  // Prevent background Studio page scrolling while Check RSVP dialog is open
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
 
   const allRows = useMemo(
     () => buildMehendiRsvpRows(invitations),
@@ -305,23 +316,23 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
     }
   };
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="check-rsvp-title"
       data-testid="check-rsvp-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#231618]/65 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#231618]/65 p-3 sm:p-4 overflow-hidden"
       onClick={() => {
         if (!savingRowKey) onClose();
       }}
     >
       <div
-        className="w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl bg-[#FFF9E2] border border-[#E6D194] shadow-2xl overflow-hidden"
+        className="w-full max-w-5xl max-h-[90dvh] flex flex-col rounded-2xl bg-[#FFF9E2] border border-[#E6D194] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="bg-[#4D0A14] text-[#FAF5EC] px-6 py-5 border-b border-[#DFBE7B]/25 flex flex-wrap items-end justify-between gap-4 shrink-0">
+        {/* Pinned Header */}
+        <div className="bg-[#4D0A14] text-[#FAF5EC] px-5 sm:px-6 py-4 sm:py-5 border-b border-[#DFBE7B]/25 flex flex-wrap items-end justify-between gap-4 shrink-0">
           <div>
             <p className="text-[11px] font-medium tracking-[0.2em] uppercase text-[#DFBE7B]">
               Mehendi / Cocktail Only
@@ -350,11 +361,17 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
           </button>
         </div>
 
-        {/* Aggregated Summary Header Block */}
+        {/* Scrollable Modal Body (Summary + Filters + Per-Guest RSVP Table) */}
         <div
-          data-testid="mehendi-rsvp-summary"
-          className="px-6 py-3.5 border-b border-[#E6D194]/80 bg-[#FDF3D0]/85 text-xs text-[#4C373A] tabular-nums space-y-2 shrink-0"
+          data-testid="check-rsvp-scroll-body"
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain studio-scroll"
+          style={{ WebkitOverflowScrolling: 'touch' }}
         >
+          {/* Aggregated Summary Header Block */}
+          <div
+            data-testid="mehendi-rsvp-summary"
+            className="px-5 sm:px-6 py-3.5 border-b border-[#E6D194]/80 bg-[#FDF3D0]/85 text-xs text-[#4C373A] tabular-nums space-y-2"
+          >
           {/* Row 1: Attendance + Food + Beverage Totals */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="rounded-lg border border-[#E6D194]/80 bg-[#FFFDF0] px-3 py-2">
@@ -448,8 +465,8 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
           </div>
         </div>
 
-        {/* Search + Side Filter + Attendance Filter */}
-        <div className="px-6 py-3.5 border-b border-[#E6D194] bg-[#FFF9E2] grid grid-cols-1 sm:grid-cols-12 gap-2.5 shrink-0">
+          {/* Search + Side Filter + Attendance Filter */}
+          <div className="px-5 sm:px-6 py-3.5 border-b border-[#E6D194] bg-[#FFF9E2] grid grid-cols-1 sm:grid-cols-12 gap-2.5">
           <div className="relative sm:col-span-6">
             <Search
               className="w-4 h-4 text-[#8E7679] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -497,11 +514,11 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
           </div>
         </div>
 
-        {/* Per-Guest Expanded Mehendi / Cocktail RSVP Table */}
-        <div
-          data-testid="rsvp-overview-list"
-          className="flex-1 overflow-y-auto px-6 py-4 studio-scroll"
-        >
+          {/* Per-Guest Expanded Mehendi / Cocktail RSVP Table */}
+          <div
+            data-testid="rsvp-overview-list"
+            className="px-5 sm:px-6 py-4"
+          >
           {filteredRows.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[#DECDB6] py-12 px-6 text-center">
               <p className="font-editorial text-2xl text-[#4D0A14]">
@@ -991,10 +1008,11 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
               </div>
             </div>
           )}
+          </div>
         </div>
 
-        {/* Footer Action */}
-        <div className="px-6 py-3.5 bg-[#FDF3D0] border-t border-[#E6D194] flex justify-end shrink-0">
+        {/* Pinned Footer Action */}
+        <div className="px-5 sm:px-6 py-3.5 bg-[#FDF3D0] border-t border-[#E6D194] flex justify-end shrink-0">
           <button
             type="button"
             onClick={onClose}
@@ -1008,4 +1026,7 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return modalContent;
+  return createPortal(modalContent, document.body);
 };
