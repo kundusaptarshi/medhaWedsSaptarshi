@@ -6,6 +6,9 @@ import {
   getCurtainLayerState,
   getCurtainSchedule,
   shouldAutostartInvite,
+  shouldOpenCurtainOnKeyDown,
+  shouldOpenCurtainOnTouchMove,
+  shouldOpenCurtainOnWheel,
   type CurtainPhase,
 } from './curtainTimeline';
 
@@ -75,3 +78,67 @@ test('shouldAutostartInvite detects ?autostart=1 and ignores normal invitation U
   assert.equal(shouldAutostartInvite('?side=groom&events=haldi'), false);
   assert.equal(shouldAutostartInvite(''), false);
 });
+
+test('shouldOpenCurtainOnWheel opens only on downward vertical scroll while curtain is closed', () => {
+  assert.equal(
+    shouldOpenCurtainOnWheel({ deltaY: 40, deltaX: 0, phase: 'closed' }),
+    true
+  );
+  assert.equal(
+    shouldOpenCurtainOnWheel({ deltaY: 6, deltaX: 2, phase: 'closed' }),
+    true
+  );
+  // Upward scroll, micro-jitter, horizontal swipe, and non-closed phases do not trigger
+  assert.equal(
+    shouldOpenCurtainOnWheel({ deltaY: -40, deltaX: 0, phase: 'closed' }),
+    false
+  );
+  assert.equal(
+    shouldOpenCurtainOnWheel({ deltaY: 3, deltaX: 0, phase: 'closed' }),
+    false
+  );
+  assert.equal(
+    shouldOpenCurtainOnWheel({ deltaY: 20, deltaX: 45, phase: 'closed' }),
+    false
+  );
+  assert.equal(
+    shouldOpenCurtainOnWheel({ deltaY: 40, deltaX: 0, phase: 'unsealing' }),
+    false
+  );
+  assert.equal(
+    shouldOpenCurtainOnWheel({ deltaY: 40, deltaX: 0, phase: 'opened' }),
+    false
+  );
+});
+
+test('shouldOpenCurtainOnTouchMove opens only on mobile scroll-down (upward finger drag) while closed', () => {
+  assert.equal(
+    shouldOpenCurtainOnTouchMove({ deltaY: 36, deltaX: 5, phase: 'closed' }),
+    true
+  );
+  assert.equal(
+    shouldOpenCurtainOnTouchMove({ deltaY: -36, deltaX: 0, phase: 'closed' }),
+    false
+  );
+  assert.equal(
+    shouldOpenCurtainOnTouchMove({ deltaY: 12, deltaX: 0, phase: 'closed' }),
+    false
+  );
+  assert.equal(
+    shouldOpenCurtainOnTouchMove({ deltaY: 30, deltaX: 40, phase: 'closed' }),
+    false
+  );
+  assert.equal(
+    shouldOpenCurtainOnTouchMove({ deltaY: 40, deltaX: 0, phase: 'parting' }),
+    false
+  );
+});
+
+test('shouldOpenCurtainOnKeyDown opens on ArrowDown and PageDown while closed', () => {
+  assert.equal(shouldOpenCurtainOnKeyDown('ArrowDown', 'closed'), true);
+  assert.equal(shouldOpenCurtainOnKeyDown('PageDown', 'closed'), true);
+  assert.equal(shouldOpenCurtainOnKeyDown('ArrowUp', 'closed'), false);
+  assert.equal(shouldOpenCurtainOnKeyDown('PageUp', 'closed'), false);
+  assert.equal(shouldOpenCurtainOnKeyDown('ArrowDown', 'opened'), false);
+});
+

@@ -72,6 +72,9 @@ import {
   getCurtainLayerState,
   getCurtainSchedule,
   shouldAutostartInvite,
+  shouldOpenCurtainOnKeyDown,
+  shouldOpenCurtainOnTouchMove,
+  shouldOpenCurtainOnWheel,
   type CurtainPhase,
 } from '../utils/curtainTimeline';
 import { AlpanaDivider, AlpanaMandala } from './AlpanaOrnaments';
@@ -215,6 +218,8 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     autostart ? 'opened' : 'closed'
   );
   const curtainTimersRef = useRef<number[]>([]);
+  const curtainPhaseRef = useRef<CurtainPhase>(curtainPhase);
+  curtainPhaseRef.current = curtainPhase;
   const musicPlayerRef = useRef<FloatingMusicPlayerHandle | null>(null);
   const curtainLayers = getCurtainLayerState(curtainPhase);
   const heroEntered = curtainLayers.heroRevealed;
@@ -450,12 +455,12 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     };
   }, []);
 
-  const handleOpenSeal = () => {
+  const handleOpenSeal = useCallback(() => {
     if (curtainPhase !== 'closed') return;
     curtainTimersRef.current.forEach((id) => window.clearTimeout(id));
     curtainTimersRef.current = [];
 
-    // Start wedding music synchronously inside the seal click gesture
+    // Start wedding music synchronously inside the opening gesture
     void musicPlayerRef.current?.startPlayback();
 
     const prefersReducedMotion =
@@ -463,13 +468,137 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
       (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
     const schedule = getCurtainSchedule(prefersReducedMotion);
 
+    // Absorb any momentum tail from a scroll-down gesture that opened the curtain
+    // so the guest always lands cleanly on the Welcome/Hero scene.
+    const now = performance.now();
+    const lockUntil = now + schedule.completeMs + 120;
+    wheelGestureStateRef.current = {
+      ...wheelGestureStateRef.current,
+      lockedUntilMs: lockUntil,
+      awaitingGestureEnd: true,
+      lastEventMs: now,
+      lastDirection: 1,
+    };
+    touchLockUntilRef.current = lockUntil;
+
     setCurtainPhase('unsealing');
     curtainTimersRef.current = [
       window.setTimeout(() => setCurtainPhase('parting'), schedule.partMs),
       window.setTimeout(() => setCurtainPhase('revealing'), schedule.revealMs),
       window.setTimeout(() => setCurtainPhase('opened'), schedule.completeMs),
     ];
-  };
+  }, [curtainPhase]);
+
+  // Allow scrolling down (mouse wheel, trackpad, touch swipe-up, or ArrowDown/PageDown)
+  // on the main seal screen to open the royal curtains just like tapping the seal,
+  // and absorb trailing scroll momentum while the curtains are parting.
+  useEffect(() => {
+    if (status !== 'ready' || sealRemoved) return;
+
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchTracking = false;
+
+    const onCurtainWheel = (e: WheelEvent) => {
+      const currentPhase = curtainPhaseRef.current;
+      e.preventDefault();
+
+      if (currentPhase !== 'closed') {
+        wheelGestureStateRef.current = {
+          ...wheelGestureStateRef.current,
+          awaitingGestureEnd: true,
+          lastEventMs: performance.now(),
+          lastDirection: 1,
+        };
+        return;
+      }
+
+      const vh = window.innerHeight || 900;
+      const normalizedDeltaY =
+        e.deltaMode === 1
+          ? e.deltaY * 32
+          : e.deltaMode === 2
+            ? e.deltaY * vh
+            : e.deltaY;
+      const normalizedDeltaX =
+        e.deltaMode === 1
+          ? e.deltaX * 32
+          : e.deltaMode === 2
+            ? e.deltaX * (window.innerWidth || 1440)
+            : e.deltaX;
+
+      if (
+        shouldOpenCurtainOnWheel({
+          deltaY: normalizedDeltaY,
+          deltaX: normalizedDeltaX,
+          phase: currentPhase,
+        })
+      ) {
+        handleOpenSeal();
+      }
+    };
+
+    const onCurtainTouchStart = (e: TouchEvent) => {
+      if (curtainPhaseRef.current !== 'closed' || e.touches.length !== 1) {
+        touchTracking = false;
+        return;
+      }
+      const touch = e.touches[0];
+      touchStartX = touch.clientX;
+      touchStartY = touch.clientY;
+      touchTracking = true;
+    };
+
+    const onCurtainTouchMove = (e: TouchEvent) => {
+      const currentPhase = curtainPhaseRef.current;
+      if (currentPhase !== 'closed') {
+        e.preventDefault();
+        return;
+      }
+      if (!touchTracking || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const deltaY = touchStartY - touch.clientY; // positive = finger dragging up (scroll down)
+      const deltaX = touchStartX - touch.clientX;
+      if (
+        shouldOpenCurtainOnTouchMove({
+          deltaY,
+          deltaX,
+          phase: currentPhase,
+        })
+      ) {
+        e.preventDefault();
+        touchTracking = false;
+        handleOpenSeal();
+      }
+    };
+
+    const onCurtainTouchEnd = () => {
+      touchTracking = false;
+    };
+
+    const onCurtainKeyDown = (e: KeyboardEvent) => {
+      if (shouldOpenCurtainOnKeyDown(e.key, curtainPhaseRef.current)) {
+        e.preventDefault();
+        handleOpenSeal();
+      }
+    };
+
+    window.addEventListener('wheel', onCurtainWheel, { passive: false });
+    window.addEventListener('touchstart', onCurtainTouchStart, { passive: true });
+    window.addEventListener('touchmove', onCurtainTouchMove, { passive: false });
+    window.addEventListener('touchend', onCurtainTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onCurtainTouchEnd, { passive: true });
+    window.addEventListener('keydown', onCurtainKeyDown);
+
+    return () => {
+      window.removeEventListener('wheel', onCurtainWheel);
+      window.removeEventListener('touchstart', onCurtainTouchStart);
+      window.removeEventListener('touchmove', onCurtainTouchMove);
+      window.removeEventListener('touchend', onCurtainTouchEnd);
+      window.removeEventListener('touchcancel', onCurtainTouchEnd);
+      window.removeEventListener('keydown', onCurtainKeyDown);
+    };
+  }, [status, sealRemoved, handleOpenSeal]);
 
   const defaultCountdownEvent = useMemo(
     () => pickNextCountdownEvent(eventDetails, nowMs),

@@ -47,6 +47,10 @@
   h3 {
     text-wrap: balance;
   }
+
+  img {
+    dynamic-range-limit: standard;
+  }
 }
 
 .font-editorial {

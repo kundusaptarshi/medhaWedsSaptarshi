@@ -180,6 +180,9 @@ export const FloatingMusicPlayer = React.forwardRef<
         }
         return true;
       } catch {
+        if (!disposedRef.current && !mutedRef.current) {
+          pendingResumeGestureRef.current = true;
+        }
         return false;
       }
     }
@@ -192,6 +195,9 @@ export const FloatingMusicPlayer = React.forwardRef<
       pendingResumeGestureRef.current = false;
       setPlayingState(true);
       return true;
+    }
+    if (!disposedRef.current && !mutedRef.current) {
+      pendingResumeGestureRef.current = true;
     }
     return false;
   }, [setPlayingState]);
@@ -281,13 +287,17 @@ export const FloatingMusicPlayer = React.forwardRef<
       resumeFromBackground();
     };
 
-    const handleResumeGestureFallback = () => {
+    const handleResumeGestureFallback = (e: Event) => {
       if (
         !pendingResumeGestureRef.current ||
         mutedRef.current ||
         document.hidden ||
         disposedRef.current
       ) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('[data-testid="music-toggle-button"]')) {
         return;
       }
       pendingResumeGestureRef.current = false;

@@ -105,3 +105,58 @@ export function shouldAutostartInvite(search: string): boolean {
     return false;
   }
 }
+
+export interface CurtainWheelOpenInput {
+  deltaY: number;
+  deltaX?: number;
+  phase: CurtainPhase;
+  thresholdPx?: number;
+}
+
+/**
+ * Returns true when a downward mouse-wheel or trackpad scroll gesture on the
+ * closed seal curtain should open the invitation. Ignores scroll-up, horizontal
+ * swipes, sub-threshold jitter, and non-closed curtain phases.
+ */
+export function shouldOpenCurtainOnWheel(input: CurtainWheelOpenInput): boolean {
+  const { deltaY, deltaX = 0, phase, thresholdPx = 6 } = input;
+  if (phase !== 'closed') return false;
+  if (!Number.isFinite(deltaY) || !Number.isFinite(deltaX)) return false;
+  if (deltaY < thresholdPx) return false;
+  return Math.abs(deltaY) >= Math.abs(deltaX);
+}
+
+export interface CurtainTouchOpenInput {
+  /** Positive when finger drags upward (standard mobile scroll-down gesture). */
+  deltaY: number;
+  deltaX: number;
+  phase: CurtainPhase;
+  thresholdPx?: number;
+}
+
+/**
+ * Returns true when a vertical touch scroll-down (finger swiping upward) on the
+ * closed seal curtain should open the invitation.
+ */
+export function shouldOpenCurtainOnTouchMove(
+  input: CurtainTouchOpenInput
+): boolean {
+  const { deltaY, deltaX, phase, thresholdPx = 24 } = input;
+  if (phase !== 'closed') return false;
+  if (!Number.isFinite(deltaY) || !Number.isFinite(deltaX)) return false;
+  if (deltaY < thresholdPx) return false;
+  return deltaY > Math.abs(deltaX) * 1.15;
+}
+
+/**
+ * Returns true when a downward scroll key (ArrowDown or PageDown) is pressed
+ * while the royal seal curtain is closed.
+ */
+export function shouldOpenCurtainOnKeyDown(
+  key: string,
+  phase: CurtainPhase
+): boolean {
+  if (phase !== 'closed') return false;
+  return key === 'ArrowDown' || key === 'PageDown';
+}
+
