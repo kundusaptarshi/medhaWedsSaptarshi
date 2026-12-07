@@ -630,11 +630,44 @@ export function normalizeAlcoholChoice(raw: unknown): RsvpAlcoholChoice | null {
   return null;
 }
 
-export function clampRsvpHeadcount(raw: unknown, fallback = 1): number {
-  const num = typeof raw === 'number' && Number.isFinite(raw) ? Math.trunc(raw) : fallback;
-  return Math.max(
+export function clampRsvpHeadcount(
+  raw: unknown,
+  fallback = 1,
+  minHeadcount: number = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
+): number {
+  const safeMin = Math.max(
     BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+    Math.min(
+      BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX,
+      typeof minHeadcount === 'number' && Number.isFinite(minHeadcount)
+        ? Math.trunc(minHeadcount)
+        : BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
+    )
+  );
+  const num =
+    typeof raw === 'number' && Number.isFinite(raw) ? Math.trunc(raw) : fallback;
+  return Math.max(
+    safeMin,
     Math.min(BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX, num)
+  );
+}
+
+/**
+ * Resolves the minimum headcount allowed on the Mehendi/Cocktail RSVP form.
+ * - Generic invitations always start at 1 guest.
+ * - Personalized invitations (both with and without family) lock the minimum
+ *   headcount to the number of invited names on the invitation (at least 1).
+ */
+export function resolveRsvpMinHeadcount(options: {
+  isGeneric: boolean;
+  guestCount: number;
+}): number {
+  if (options.isGeneric) {
+    return BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN;
+  }
+  return clampRsvpHeadcount(
+    options.guestCount,
+    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
   );
 }
 
@@ -910,9 +943,14 @@ export function createEmptyMehendiRsvpDraft(
 export function buildInitialMehendiRsvpDraft(
   existingEntry?: EventRsvpEntry | null,
   guestName = '',
-  defaultHeadcount = 1
+  defaultHeadcount = 1,
+  minHeadcount: number = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
 ): MehendiRsvpDraft {
-  const safeDefault = clampRsvpHeadcount(defaultHeadcount, 1);
+  const safeMin = clampRsvpHeadcount(
+    minHeadcount,
+    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
+  );
+  const safeDefault = clampRsvpHeadcount(defaultHeadcount, safeMin, safeMin);
   if (!existingEntry) {
     return createEmptyMehendiRsvpDraft(guestName, safeDefault);
   }
@@ -937,7 +975,7 @@ export function buildInitialMehendiRsvpDraft(
   }
 
   const savedGuests = normalized.guests;
-  const totalCount = clampRsvpHeadcount(savedGuests.length, safeDefault);
+  const totalCount = clampRsvpHeadcount(savedGuests.length, safeDefault, safeMin);
   const guestDrafts: GuestRsvpPreferenceDraft[] = resizeGuestRsvpDrafts(
     savedGuests.map((g) => ({
       attending: g.attending,
@@ -963,12 +1001,14 @@ export interface ValidateMehendiRsvpOptions {
   allowEmptyAttendance?: boolean;
   /** When provided (Without Family invitations), forces the exact fixed guest count. */
   fixedHeadcount?: number;
+  /** When provided (With Family invitations with named guests), enforces a minimum headcount floor. */
+  minHeadcount?: number;
 }
 
 /**
  * Validates and normalizes a multi-guest Mehendi/Cocktail RSVP draft with per-guest Coming/Not Coming.
  * - Enforces required Guest Name when `requireGuestName` is true (generic invites).
- * - Resolves total guest rows (fixedHeadcount when Without Family, else draft.headcount 1..20).
+ * - Resolves total guest rows (fixedHeadcount when Without Family, else draft.headcount within minHeadcount..20).
  * - If all guest rows have empty attendance (`''`): returns `entry: null` when `allowEmptyAttendance`
  *   is true, otherwise returns a validation error.
  * - Each guest must choose `'coming'` or `'not_coming'`. Coming guests require food, beverage,
@@ -998,10 +1038,14 @@ export function validateMehendiRsvpDraft(
     }
   }
 
-  const targetCount = clampRsvpHeadcount(
-    options.fixedHeadcount !== undefined ? options.fixedHeadcount : draft.headcount,
-    1
+  const effectiveMin = clampRsvpHeadcount(
+    options.minHeadcount ?? BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
   );
+  const targetCount =
+    options.fixedHeadcount !== undefined
+      ? clampRsvpHeadcount(options.fixedHeadcount, 1)
+      : clampRsvpHeadcount(draft.headcount, effectiveMin, effectiveMin);
   const resized = resizeGuestRsvpDrafts(draft.guests, targetCount);
 
   const allUnselected = resized.every((g) => g.attending === '');

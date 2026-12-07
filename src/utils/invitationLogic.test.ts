@@ -12,6 +12,7 @@ import {
   buildStudioUrl,
   buildWhatsAppMessage,
   buildWhatsAppShareUrl,
+  clampRsvpHeadcount,
   filterAndSortInvitations,
   filterMehendiRsvpRows,
   formatAlcoholChoiceLabel,
@@ -37,6 +38,7 @@ import {
   resizeGuestRsvpDrafts,
   resolveAppRoute,
   resolveInvitedEvents,
+  resolveRsvpMinHeadcount,
   RSVP_ALCOHOL_CHOICES,
   stripGenericNicknamePrefix,
   STUDIO_DISPLAY_PATH,
@@ -853,3 +855,107 @@ test('buildMehendiRsvpRows expands generic rsvps with TMP_ nickname and summariz
   assert.equal(formatEventAttendanceLabel(rows[3].entry), 'Pending');
   assert.equal(formatAlcoholChoiceLabel(rows[3].entry), '—');
 });
+
+test('With Family invitations lock RSVP minimum headcount to the number of invited names', () => {
+  // Minimum headcount resolution
+  assert.equal(resolveRsvpMinHeadcount({ isGeneric: true, guestCount: 3 }), 1);
+  assert.equal(resolveRsvpMinHeadcount({ isGeneric: false, guestCount: 1 }), 1);
+  assert.equal(resolveRsvpMinHeadcount({ isGeneric: false, guestCount: 3 }), 3);
+  assert.equal(resolveRsvpMinHeadcount({ isGeneric: false, guestCount: 0 }), 1);
+  assert.equal(resolveRsvpMinHeadcount({ isGeneric: false, guestCount: 25 }), 20);
+
+  // Clamping enforces the minimum headcount floor
+  assert.equal(clampRsvpHeadcount(1, 3, 3), 3);
+  assert.equal(clampRsvpHeadcount(2, 3, 3), 3);
+  assert.equal(clampRsvpHeadcount(3, 3, 3), 3);
+  assert.equal(clampRsvpHeadcount(5, 3, 3), 5);
+  assert.equal(clampRsvpHeadcount(25, 3, 3), 20);
+
+  // Initial draft with no existing entry starts at minHeadcount (x names)
+  const freshThreeNames = buildInitialMehendiRsvpDraft(null, '', 3, 3);
+  assert.equal(freshThreeNames.headcount, 3);
+  assert.equal(freshThreeNames.guests.length, 3);
+
+  // Existing entry with fewer guests than x names is padded up to minHeadcount while preserving saved data
+  const hydratedUp = buildInitialMehendiRsvpDraft(
+    {
+      attending: 'coming',
+      headcount: 1,
+      guests: [
+        {
+          attending: 'coming',
+          foodPreference: 'veg',
+          alcoholPreference: 'no_alcohol',
+          alcoholChoice: null,
+        },
+      ],
+    },
+    '',
+    3,
+    3
+  );
+  assert.equal(hydratedUp.headcount, 3);
+  assert.equal(hydratedUp.guests.length, 3);
+  assert.equal(hydratedUp.guests[0].attending, 'coming');
+  assert.equal(hydratedUp.guests[0].foodPreference, 'veg');
+  assert.equal(hydratedUp.guests[1].attending, '');
+  assert.equal(hydratedUp.guests[2].attending, '');
+
+  // Existing entry with more guests than x names keeps all extra family members
+  const hydratedExpanded = buildInitialMehendiRsvpDraft(
+    {
+      attending: 'coming',
+      headcount: 4,
+      guests: Array.from({ length: 4 }, () => ({
+        attending: 'coming' as const,
+        foodPreference: 'veg' as const,
+        alcoholPreference: 'no_alcohol' as const,
+        alcoholChoice: null,
+      })),
+    },
+    '',
+    2,
+    2
+  );
+  assert.equal(hydratedExpanded.headcount, 4);
+  assert.equal(hydratedExpanded.guests.length, 4);
+
+  // Validation enforces minHeadcount floor when draft.headcount is below minHeadcount
+  const belowMinValidation = validateMehendiRsvpDraft(
+    {
+      guestName: '',
+      headcount: 1,
+      guests: [
+        {
+          attending: 'coming',
+          foodPreference: 'veg',
+          alcoholPreference: 'no_alcohol',
+          alcoholChoice: '',
+        },
+      ],
+    },
+    { requireGuestName: false, allowEmptyAttendance: true, minHeadcount: 3 }
+  );
+  assert.equal(belowMinValidation.valid, false);
+  assert.ok(belowMinValidation.errors.some((e) => e.includes('Guest 2')));
+  assert.ok(belowMinValidation.errors.some((e) => e.includes('Guest 3')));
+
+  // Validation succeeds when >= minHeadcount guests are completed (e.g., 3 named + 1 family = 4)
+  const aboveMinValidation = validateMehendiRsvpDraft(
+    {
+      guestName: '',
+      headcount: 4,
+      guests: [
+        { attending: 'coming', foodPreference: 'veg', alcoholPreference: 'no_alcohol', alcoholChoice: '' },
+        { attending: 'not_coming', foodPreference: '', alcoholPreference: '', alcoholChoice: '' },
+        { attending: 'coming', foodPreference: 'non_veg', alcoholPreference: 'alcohol', alcoholChoice: 'wine' },
+        { attending: 'coming', foodPreference: 'veg', alcoholPreference: 'no_alcohol', alcoholChoice: '' },
+      ],
+    },
+    { requireGuestName: false, allowEmptyAttendance: true, minHeadcount: 3 }
+  );
+  assert.equal(aboveMinValidation.valid, true);
+  assert.equal(aboveMinValidation.entry?.headcount, 3);
+  assert.equal(aboveMinValidation.entry?.guests.length, 4);
+});
+

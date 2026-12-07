@@ -35,6 +35,7 @@ import {
   generateGenericRsvpId,
   isMehendiCocktailEvent,
   MEHENDI_EVENT_ID,
+  normalizeGuestNames,
   parseGenericInviteParams,
 } from '../utils/invitationLogic';
 import {
@@ -3246,8 +3247,11 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
           isOpen={rsvpDialogOpen}
           isGeneric={isGeneric}
           withFamily={invitation.withFamily}
-          fixedGuestCount={Math.max(1, invitation.guestNames.length)}
-          invitedGuestNames={invitation.guestNames}
+          fixedGuestCount={Math.max(
+            1,
+            normalizeGuestNames(invitation.guestNames).length
+          )}
+          invitedGuestNames={normalizeGuestNames(invitation.guestNames)}
           addressedName={addressedName}
           eventTitle={mehendiEventDetail.title}
           eventDateLabel={mehendiEventDetail.dateLabel}

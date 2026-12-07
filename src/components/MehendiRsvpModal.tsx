@@ -14,6 +14,7 @@ import {
   clampRsvpHeadcount,
   createEmptyMehendiRsvpDraft,
   resizeGuestRsvpDrafts,
+  resolveRsvpMinHeadcount,
   RSVP_ALCOHOL_CHOICES,
   validateMehendiRsvpDraft,
 } from '../utils/invitationLogic';
@@ -55,9 +56,11 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
   onSubmit,
 }) => {
   const canEditHeadcount = isGeneric || withFamily;
-  const resolvedDefaultHeadcount = canEditHeadcount
-    ? 1
-    : clampRsvpHeadcount(fixedGuestCount, 1);
+  const minHeadcount = resolveRsvpMinHeadcount({
+    isGeneric,
+    guestCount: fixedGuestCount,
+  });
+  const resolvedDefaultHeadcount = minHeadcount;
 
   const buildFreshDraft = (): MehendiRsvpDraft =>
     isGeneric
@@ -65,7 +68,8 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
       : buildInitialMehendiRsvpDraft(
           initialEntry,
           '',
-          resolvedDefaultHeadcount
+          resolvedDefaultHeadcount,
+          minHeadcount
         );
 
   const [draft, setDraft] = useState<MehendiRsvpDraft>(buildFreshDraft);
@@ -76,14 +80,22 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
     const base = buildFreshDraft();
     // For Without Family invites, ensure existing/initial rows match the fixed invited guest count
     if (!canEditHeadcount) {
-      const locked = clampRsvpHeadcount(fixedGuestCount, 1);
       setDraft({
         ...base,
-        headcount: locked,
-        guests: resizeGuestRsvpDrafts(base.guests, locked),
+        headcount: minHeadcount,
+        guests: resizeGuestRsvpDrafts(base.guests, minHeadcount),
       });
     } else {
-      setDraft(base);
+      const safeCount = clampRsvpHeadcount(
+        base.headcount,
+        minHeadcount,
+        minHeadcount
+      );
+      setDraft({
+        ...base,
+        headcount: safeCount,
+        guests: resizeGuestRsvpDrafts(base.guests, safeCount),
+      });
     }
     setLocalErrors([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -109,8 +121,8 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
   const fieldsLocked = isGeneric && draft.guestName.trim().length === 0;
 
   const activeHeadcount = canEditHeadcount
-    ? clampRsvpHeadcount(draft.headcount, 1)
-    : clampRsvpHeadcount(fixedGuestCount, 1);
+    ? clampRsvpHeadcount(draft.headcount, minHeadcount, minHeadcount)
+    : minHeadcount;
 
   const activeGuests = resizeGuestRsvpDrafts(draft.guests, activeHeadcount);
 
@@ -156,7 +168,11 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
     if (fieldsLocked || !canEditHeadcount) return;
     setLocalErrors([]);
     setDraft((cur) => {
-      const nextCount = clampRsvpHeadcount(cur.headcount + delta, 1);
+      const nextCount = clampRsvpHeadcount(
+        cur.headcount + delta,
+        minHeadcount,
+        minHeadcount
+      );
       return {
         ...cur,
         headcount: nextCount,
@@ -239,6 +255,7 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
         requireGuestName: isGeneric,
         allowEmptyAttendance: !isGeneric,
         fixedHeadcount: canEditHeadcount ? undefined : activeHeadcount,
+        minHeadcount: canEditHeadcount ? minHeadcount : undefined,
       }
     );
     if (!result.valid) {
@@ -336,6 +353,7 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
                 <div className="space-y-2">
                   <div
                     data-testid="mehendi-rsvp-headcount-controls"
+                    data-min-headcount={minHeadcount}
                     className="flex items-center justify-between gap-3 rounded-xl border border-[#E6D194] bg-[#FFFDF0] px-4 py-3"
                   >
                     <div>
@@ -343,16 +361,15 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
                         Number of Guests
                       </p>
                       <p className="text-[11px] text-[#7A6265]">
-                        Mark Coming or Not Coming for each guest below
+                        {!isGeneric && withFamily && minHeadcount > 1
+                          ? `Minimum ${minHeadcount} guests · mark Coming or Not Coming below`
+                          : 'Mark Coming or Not Coming for each guest below'}
                       </p>
                     </div>
                     <div className="inline-flex items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        disabled={
-                          fieldsLocked ||
-                          activeHeadcount <= BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
-                        }
+                        disabled={fieldsLocked || activeHeadcount <= minHeadcount}
                         onClick={() => handleAdjustHeadcount(-1)}
                         aria-label="Decrease guest count"
                         data-testid="mehendi-rsvp-headcount-dec"

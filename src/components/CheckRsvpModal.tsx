@@ -42,6 +42,7 @@ import {
   getCleanGenericNicknameValue,
   getGenericInvitationRsvps,
   resizeGuestRsvpDrafts,
+  resolveRsvpMinHeadcount,
   RSVP_ALCOHOL_CHOICES,
   summarizeMehendiRsvpRows,
   validateMehendiRsvpDraft,
@@ -135,23 +136,27 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
     statusFilter !== 'all';
 
   const startInlineEdit = (row: MehendiRsvpRow) => {
-    const canEditHeadcount = row.source === 'generic' || row.withFamily;
-    const defaultCount = canEditHeadcount ? 1 : row.fixedGuestCount;
+    const isGenericRow = row.source === 'generic';
+    const canEditHeadcount = isGenericRow || row.withFamily;
+    const minHeadcount = resolveRsvpMinHeadcount({
+      isGeneric: isGenericRow,
+      guestCount: row.fixedGuestCount,
+    });
     const initial = buildInitialMehendiRsvpDraft(
       row.entry,
       row.guestName,
-      defaultCount
+      minHeadcount,
+      minHeadcount
     );
     setEditingRowKey(row.rowKey);
-    setEditDraft(
-      canEditHeadcount
-        ? initial
-        : {
-            ...initial,
-            headcount: row.fixedGuestCount,
-            guests: resizeGuestRsvpDrafts(initial.guests, row.fixedGuestCount),
-          }
-    );
+    const resolvedCount = canEditHeadcount
+      ? clampRsvpHeadcount(initial.headcount, minHeadcount, minHeadcount)
+      : minHeadcount;
+    setEditDraft({
+      ...initial,
+      headcount: resolvedCount,
+      guests: resizeGuestRsvpDrafts(initial.guests, resolvedCount),
+    });
     setSaveError(null);
   };
 
@@ -162,9 +167,15 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
   ) => {
     const isGenericRow = row.source === 'generic';
     const canEditHeadcount = isGenericRow || row.withFamily;
+    const minHeadcount = resolveRsvpMinHeadcount({
+      isGeneric: isGenericRow,
+      guestCount: row.fixedGuestCount,
+    });
     setSaveError(null);
     setEditDraft((cur) => {
-      const targetCount = canEditHeadcount ? cur.headcount : row.fixedGuestCount;
+      const targetCount = canEditHeadcount
+        ? clampRsvpHeadcount(cur.headcount, minHeadcount, minHeadcount)
+        : minHeadcount;
       const next = resizeGuestRsvpDrafts(cur.guests, targetCount).map(
         (g, i) => {
           if (i !== idx) return g;
@@ -194,10 +205,18 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
     });
   };
 
-  const handleAdjustEditHeadcount = (delta: number) => {
+  const handleAdjustEditHeadcount = (row: MehendiRsvpRow, delta: number) => {
+    const minHeadcount = resolveRsvpMinHeadcount({
+      isGeneric: row.source === 'generic',
+      guestCount: row.fixedGuestCount,
+    });
     setSaveError(null);
     setEditDraft((cur) => {
-      const nextCount = clampRsvpHeadcount(cur.headcount + delta, 1);
+      const nextCount = clampRsvpHeadcount(
+        cur.headcount + delta,
+        minHeadcount,
+        minHeadcount
+      );
       return {
         ...cur,
         headcount: nextCount,
@@ -248,10 +267,15 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
   const handleSaveRow = async (row: MehendiRsvpRow) => {
     const isGenericRow = row.source === 'generic';
     const canEditHeadcount = isGenericRow || row.withFamily;
+    const minHeadcount = resolveRsvpMinHeadcount({
+      isGeneric: isGenericRow,
+      guestCount: row.fixedGuestCount,
+    });
     const validation = validateMehendiRsvpDraft(editDraft, {
       requireGuestName: isGenericRow,
       allowEmptyAttendance: !isGenericRow,
-      fixedHeadcount: canEditHeadcount ? undefined : row.fixedGuestCount,
+      fixedHeadcount: canEditHeadcount ? undefined : minHeadcount,
+      minHeadcount: canEditHeadcount ? minHeadcount : undefined,
     });
     if (!validation.valid) {
       setSaveError(validation.errors[0]);
@@ -572,6 +596,10 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
                   const isEditing = editingRowKey === row.rowKey;
                   const isGenericRow = row.source === 'generic';
                   const canEditHeadcount = isGenericRow || row.withFamily;
+                  const rowMinHeadcount = resolveRsvpMinHeadcount({
+                    isGeneric: isGenericRow,
+                    guestCount: row.fixedGuestCount,
+                  });
                   const statusLabel = formatEventAttendanceLabel(row.entry);
                   const guestsList = row.entry?.guests ?? [];
                   const comingCount = guestsList.filter(
@@ -774,7 +802,7 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
                                   setEditDraft(
                                     createEmptyMehendiRsvpDraft(
                                       editDraft.guestName,
-                                      canEditHeadcount ? 1 : row.fixedGuestCount
+                                      rowMinHeadcount
                                     )
                                   );
                                   setSaveError(null);
@@ -830,35 +858,34 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
                                     Guests
                                   </span>
                                   <div className="inline-flex items-center gap-2">
-                                    <button
-                                      type="button"
-                                      disabled={
-                                        editDraft.headcount <=
-                                        BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
-                                      }
-                                      onClick={() =>
-                                        handleAdjustEditHeadcount(-1)
-                                      }
-                                      aria-label="Decrease headcount"
-                                      className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[#E6D194] bg-[#FFFDF0] text-[#4D0A14] hover:bg-[#F9E8AE] disabled:opacity-40 cursor-pointer"
-                                    >
-                                      <Minus className="w-3.5 h-3.5" />
-                                    </button>
-                                    <span className="min-w-[1.5rem] text-center font-semibold text-sm text-[#4D0A14] tabular-nums">
-                                      {editDraft.headcount}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      disabled={
-                                        editDraft.headcount >=
-                                        BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX
-                                      }
-                                      onClick={() =>
-                                        handleAdjustEditHeadcount(1)
-                                      }
-                                      aria-label="Increase headcount"
-                                      className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[#E6D194] bg-[#FFFDF0] text-[#4D0A14] hover:bg-[#F9E8AE] disabled:opacity-40 cursor-pointer"
-                                    >
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          editDraft.headcount <= rowMinHeadcount
+                                        }
+                                        onClick={() =>
+                                          handleAdjustEditHeadcount(row, -1)
+                                        }
+                                        aria-label="Decrease headcount"
+                                        className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[#E6D194] bg-[#FFFDF0] text-[#4D0A14] hover:bg-[#F9E8AE] disabled:opacity-40 cursor-pointer"
+                                      >
+                                        <Minus className="w-3.5 h-3.5" />
+                                      </button>
+                                      <span className="min-w-[1.5rem] text-center font-semibold text-sm text-[#4D0A14] tabular-nums">
+                                        {editDraft.headcount}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          editDraft.headcount >=
+                                          BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX
+                                        }
+                                        onClick={() =>
+                                          handleAdjustEditHeadcount(row, 1)
+                                        }
+                                        aria-label="Increase headcount"
+                                        className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[#E6D194] bg-[#FFFDF0] text-[#4D0A14] hover:bg-[#F9E8AE] disabled:opacity-40 cursor-pointer"
+                                      >
                                       <Plus className="w-3.5 h-3.5" />
                                     </button>
                                   </div>
