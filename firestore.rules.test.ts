@@ -26,7 +26,7 @@ test('firestore.rules enforces per-guest Mehendi/Cocktail-only RSVP schema with 
   assert.match(rulesSource, /function isValidGuestPreference\(guest\)/);
   assert.match(
     rulesSource,
-    /guest\.keys\(\)\.hasOnly\(\['foodPreference', 'alcoholPreference', 'alcoholChoice'\]\)/
+    /guest\.keys\(\)\.hasOnly\(\['attending', 'foodPreference', 'alcoholPreference', 'alcoholChoice'\]\)/
   );
   assert.match(
     rulesSource,
@@ -36,7 +36,9 @@ test('firestore.rules enforces per-guest Mehendi/Cocktail-only RSVP schema with 
     rulesSource,
     /guest\.alcoholPreference != 'alcohol' && guest\.alcoholChoice == null/
   );
-  assert.match(rulesSource, /function isValidGuestPreferenceList\(guests, expectedHeadcount\)/);
+  assert.match(rulesSource, /function isValidNotComingGuestPreference\(guest\)/);
+  assert.match(rulesSource, /function isValidGuestPreferenceList\(guests, comingHeadcount\)/);
+  assert.match(rulesSource, /function isValidNotComingGuestList\(guests\)/);
   assert.match(rulesSource, /function isValidMehendiRsvpEntry\(entry\)/);
   assert.match(
     rulesSource,

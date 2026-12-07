@@ -1350,8 +1350,11 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
 
         if (!renderUpRope && !renderDownRope) return null;
 
+        const isFinalFooterScene = hasCountdownScene
+          ? activeSectionId === 'countdown'
+          : activeSectionId === 'closing';
         const mobileRopeBottomPx = computeMobileRopeBottomOffsetPx(
-          activeSectionId === 'closing',
+          isFinalFooterScene,
           closingFooterHeight,
           8,
           8
@@ -2851,192 +2854,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
           </div>
         )}
 
-        {/* SCENE N-2 — LIVE ROYAL MAROON COUNTDOWN */}
-        {countdownTargetEvent && countdownSceneIndex >= 0 && (
-          <section
-            id="countdown"
-            ref={(el) => {
-              sheetRefs.current.countdown = el;
-            }}
-            data-cinema-scene="countdown"
-            data-cascade-section="countdown"
-            aria-label="Wedding Countdown"
-            data-testid="countdown-section"
-            style={{
-              zIndex: 10 + countdownSceneIndex,
-              opacity: 0,
-              visibility: 'hidden',
-              pointerEvents: 'none',
-            }}
-            className="absolute inset-0 overflow-hidden bg-[radial-gradient(circle_at_center,#74111D_0%,#4D0A14_65%,#34060D_100%)] text-[#FAF5EC] text-center"
-          >
-            {/* Delicate antique-gold inset framing */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-3 sm:inset-7 border border-[#DFBE7B]/20"
-            >
-              <CornerBracket position="tl" className="w-10 h-10 sm:w-14 sm:h-14 text-[#DFBE7B]/85 absolute -top-1 -left-1" />
-              <CornerBracket position="tr" className="w-10 h-10 sm:w-14 sm:h-14 text-[#DFBE7B]/85 absolute -top-1 -right-1" />
-              <CornerBracket position="bl" className="w-10 h-10 sm:w-14 sm:h-14 text-[#DFBE7B]/85 absolute -bottom-1 -left-1" />
-              <CornerBracket position="br" className="w-10 h-10 sm:w-14 sm:h-14 text-[#DFBE7B]/85 absolute -bottom-1 -right-1" />
-            </div>
-
-            <div
-              data-parallax-section="countdown"
-              data-parallax-speed="-0.34"
-              data-parallax-max="100"
-              className="pointer-events-none absolute -left-24 top-1/2 -mt-36"
-            >
-              <AlpanaMandala
-                className={`w-72 h-72 text-[#DFBE7B]/14 ${
-                  activeSectionId === 'countdown' ? 'animate-chakra-cw' : ''
-                }`}
-              />
-            </div>
-            <div
-              data-parallax-section="countdown"
-              data-parallax-speed="-0.22"
-              data-parallax-max="80"
-              className="pointer-events-none absolute -right-24 top-1/2 -mt-36"
-            >
-              <AlpanaMandala
-                className={`w-72 h-72 text-[#DFBE7B]/14 ${
-                  activeSectionId === 'countdown' ? 'animate-chakra-ccw' : ''
-                }`}
-              />
-            </div>
-
-            <div
-              ref={(el) => {
-                scrollerRefs.current.countdown = el;
-              }}
-              data-scene-scroller="countdown"
-              className="relative z-10 w-full h-full overflow-y-auto [@media(min-width:768px)_and_(min-height:580px)]:overflow-y-hidden overflow-x-hidden overscroll-y-none"
-            >
-              <div
-                ref={(el) => {
-                  stageRefs.current.countdown = el;
-                }}
-                className="w-full max-w-3xl mx-auto min-h-full [@media(min-width:768px)_and_(min-height:580px)]:h-full overflow-x-hidden overflow-y-clip flex flex-col px-6 md:px-[104px] lg:px-[118px] pt-14 pb-[72px] md:pt-16 md:pb-10 [@media(min-width:768px)_and_(max-height:720px)]:pt-8 [@media(min-width:768px)_and_(max-height:720px)]:pb-6"
-              >
-                <div className="my-auto w-full">
-                  <div
-                    data-parallax-section="countdown"
-                    data-parallax-speed="0.12"
-                    data-parallax-max="36"
-                  >
-                    <RevealFromSide
-                      from="left"
-                      delayMs={60}
-                      durationMs={780}
-                      forceVisible={activeSectionId === 'countdown'}
-                    >
-                      <p className="text-[11px] font-medium tracking-[0.28em] uppercase text-[#DFBE7B]/85">
-                        Counting down to
-                      </p>
-                      <h2
-                        data-testid="countdown-target-title"
-                        className="mt-2 font-editorial text-4xl sm:text-5xl font-medium text-[#FAF5EC]"
-                      >
-                        {countdownTargetEvent.title}
-                      </h2>
-                      <p
-                        data-testid="countdown-target-schedule"
-                        className="mt-1.5 text-xs sm:text-sm tracking-[0.16em] uppercase text-[#EAD29F]/85 tabular-nums"
-                      >
-                        {countdownTargetEvent.dateLabel} · {countdownTargetEvent.timeLabel} (IST)
-                      </p>
-                    </RevealFromSide>
-                  </div>
-
-                  <div
-                    data-parallax-section="countdown"
-                    data-parallax-speed="0.22"
-                    data-parallax-max="64"
-                    className="mt-8"
-                  >
-                    <RevealFromSide
-                      from="right"
-                      delayMs={150}
-                      durationMs={820}
-                      forceVisible={activeSectionId === 'countdown'}
-                    >
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 max-w-xl mx-auto">
-                        {[
-                          { label: 'Days', value: String(countdown.days) },
-                          { label: 'Hours', value: String(countdown.hours).padStart(2, '0') },
-                          { label: 'Minutes', value: String(countdown.minutes).padStart(2, '0') },
-                          { label: 'Seconds', value: String(countdown.seconds).padStart(2, '0') },
-                        ].map((unit) => (
-                          <div
-                            key={unit.label}
-                            className="rounded-xl border border-[#DFBE7B]/35 bg-[#3A070E]/60 px-4 py-5 shadow-[0_12px_28px_rgba(16,2,5,0.28)]"
-                          >
-                            <p className="font-editorial text-4xl sm:text-5xl font-medium text-[#FAF5EC] tabular-nums leading-none">
-                              {unit.value}
-                            </p>
-                            <p className="mt-2 text-[10px] font-medium tracking-[0.24em] uppercase text-[#DFBE7B]/85">
-                              {unit.label}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    </RevealFromSide>
-                  </div>
-
-                  {/* Event Selector — strictly scoped to the events this guest is invited to */}
-                  {eventDetails.length > 1 && (
-                    <div
-                      data-parallax-section="countdown"
-                      data-parallax-speed="0.14"
-                      data-parallax-max="42"
-                      className="mt-8"
-                    >
-                      <RevealFromSide
-                        from="up"
-                        delayMs={240}
-                        durationMs={780}
-                        forceVisible={activeSectionId === 'countdown'}
-                      >
-                        <p className="text-[10px] font-medium tracking-[0.26em] uppercase text-[#EAD29F]/75 mb-3">
-                          Choose celebration
-                        </p>
-                        <div
-                          role="group"
-                          aria-label="Choose event to count down to"
-                          data-testid="countdown-event-selector"
-                          className="flex flex-wrap items-center justify-center gap-2"
-                        >
-                          {eventDetails.map((ev) => {
-                            const isSelected = countdownTargetEvent.id === ev.id;
-                            return (
-                              <button
-                                key={ev.id}
-                                type="button"
-                                onClick={() => setSelectedCountdownEventId(ev.id)}
-                                aria-pressed={isSelected}
-                                data-testid={`countdown-select-${ev.id}`}
-                                className={`rounded-lg border px-3.5 py-2 text-xs font-medium tracking-wide transition-colors cursor-pointer ${
-                                  isSelected
-                                    ? 'border-[#DFBE7B] bg-[#DFBE7B] text-[#3A070E] shadow-sm'
-                                    : 'border-[#DFBE7B]/40 bg-[#3A070E]/50 text-[#FAF5EC] hover:bg-[#63111D]/80'
-                                }`}
-                              >
-                                {ev.title}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </RevealFromSide>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* FINAL SCENE — CLOSING BLESSING, FAMILY PORTRAIT & THIN ROYAL MAROON FOOTER */}
+        {/* SCENE N-2 — CLOSING BLESSING & FAMILY PORTRAIT (FINAL SCENE ONLY IF NO COUNTDOWN) */}
         <div
           id="closing"
           ref={(el) => {
@@ -3076,16 +2894,20 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
               ref={(el) => {
                 stageRefs.current.closing = el;
               }}
-              className="w-full h-full grid grid-rows-[minmax(0,1fr)_auto] overflow-hidden"
+              className={`w-full h-full overflow-hidden ${
+                hasCountdownScene
+                  ? 'flex flex-col'
+                  : 'grid grid-rows-[minmax(0,1fr)_auto]'
+              }`}
             >
-              <div className="relative min-h-0 overflow-y-auto overflow-x-hidden flex flex-col px-4 sm:px-8 md:px-[116px] lg:px-[132px] pt-12 pb-[68px] md:pt-7 md:pb-4 [@media(max-height:830px)]:md:pt-5 [@media(max-height:830px)]:md:pb-3 [@media(max-height:740px)]:md:pt-4 [@media(max-height:740px)]:md:pb-2.5 [@media(max-width:767px)_and_(max-height:700px)]:pt-7 [@media(max-width:767px)_and_(max-height:700px)]:pb-[58px] text-center">
-                {/* Delicate antique-gold hairline museum frame above the footer */}
+              <div className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col px-4 sm:px-8 md:px-[116px] lg:px-[132px] pt-12 pb-[68px] md:pt-7 md:pb-6 [@media(max-height:830px)]:md:pt-5 [@media(max-height:830px)]:md:pb-4 [@media(max-height:740px)]:md:pt-4 [@media(max-height:740px)]:md:pb-3 [@media(max-width:767px)_and_(max-height:700px)]:pt-7 [@media(max-width:767px)_and_(max-height:700px)]:pb-[58px] text-center">
+                {/* Delicate antique-gold hairline museum frame */}
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-3 sm:inset-5 border border-[#DFBE7B]/35"
                 />
                 <div className="relative z-10 w-full max-w-3xl mx-auto my-auto">
-                  {/* Heartfelt Closing Blessing (Scaled Up to Fill Viewport Harmoniously) */}
+                  {/* Heartfelt Closing Blessing */}
                   <div
                     data-parallax-section="closing"
                     data-parallax-speed="0.22"
@@ -3165,11 +2987,234 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                         </button>
                       </div>
 
-                      <div className="mt-3 sm:mt-3.5 [@media(max-height:830px)]:sm:mt-2.5 [@media(max-height:700px)]:mt-1.5 flex justify-center">
+                      {!hasCountdownScene && (
+                        <div className="mt-3 sm:mt-3.5 [@media(max-height:830px)]:sm:mt-2.5 [@media(max-height:700px)]:mt-1.5 flex justify-center">
+                          <button
+                            type="button"
+                            onClick={() => scrollToSection('hero')}
+                            data-testid="back-to-welcome-button"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#E6D194] bg-[#FFF9E2]/90 px-4 py-1.5 [@media(max-height:700px)]:py-1 sm:px-5 sm:py-1.5 text-[10px] sm:text-[11px] font-semibold tracking-[0.22em] uppercase text-[#6B4A23] hover:border-[#9E2A2B]/45 hover:text-[#4D0A14] transition-colors cursor-pointer"
+                          >
+                            <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                            Back to Welcome
+                          </button>
+                        </div>
+                      )}
+                    </RevealFromSide>
+                  </div>
+                </div>
+              </div>
+
+              {/* Thin Royal Maroon Closing Colophon Footer (only on Closing when no Countdown scene) */}
+              {!hasCountdownScene && (
+                <footer
+                  ref={closingFooterRef}
+                  data-testid="ai-colophon-footer"
+                  className="relative z-30 w-full bg-[radial-gradient(circle_at_center,#74111D_0%,#4D0A14_60%,#34060D_100%)] border-t border-[#DFBE7B]/40 px-3 sm:px-5 pt-1.5 sm:pt-2 pb-[max(0.45rem,env(safe-area-inset-bottom))] text-center text-[10px] sm:text-[11px] leading-[1.35] text-[#FAF5EC]/95"
+                >
+                  <p className="w-full mx-auto">
+                    We both are engineers, yet vibecoded this entire website—even our piano cover got an AI-assisted refinement. And in case you were wondering, this footer was written by AI too. Consistency is key; laziness is a feature.
+                  </p>
+                </footer>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* FINAL SCENE — LIVE ROYAL MAROON COUNTDOWN & THIN COLOPHON FOOTER */}
+        {countdownTargetEvent && countdownSceneIndex >= 0 && (
+          <section
+            id="countdown"
+            ref={(el) => {
+              sheetRefs.current.countdown = el;
+            }}
+            data-cinema-scene="countdown"
+            data-cascade-section="countdown"
+            aria-label="Wedding Countdown"
+            data-testid="countdown-section"
+            style={{
+              zIndex: 10 + countdownSceneIndex,
+              opacity: 0,
+              visibility: 'hidden',
+              pointerEvents: 'none',
+            }}
+            className="absolute inset-0 overflow-hidden bg-[radial-gradient(circle_at_center,#74111D_0%,#4D0A14_65%,#34060D_100%)] text-[#FAF5EC] text-center"
+          >
+            <div
+              data-parallax-section="countdown"
+              data-parallax-speed="-0.34"
+              data-parallax-max="100"
+              className="pointer-events-none absolute -left-24 top-1/2 -mt-36"
+            >
+              <AlpanaMandala
+                className={`w-72 h-72 text-[#DFBE7B]/14 ${
+                  activeSectionId === 'countdown' ? 'animate-chakra-cw' : ''
+                }`}
+              />
+            </div>
+            <div
+              data-parallax-section="countdown"
+              data-parallax-speed="-0.22"
+              data-parallax-max="80"
+              className="pointer-events-none absolute -right-24 top-1/2 -mt-36"
+            >
+              <AlpanaMandala
+                className={`w-72 h-72 text-[#DFBE7B]/14 ${
+                  activeSectionId === 'countdown' ? 'animate-chakra-ccw' : ''
+                }`}
+              />
+            </div>
+
+            <div
+              ref={(el) => {
+                scrollerRefs.current.countdown = el;
+              }}
+              data-scene-scroller="countdown"
+              className="relative z-10 w-full h-full overflow-hidden overscroll-y-none"
+            >
+              <div
+                ref={(el) => {
+                  stageRefs.current.countdown = el;
+                }}
+                className="w-full h-full grid grid-rows-[minmax(0,1fr)_auto] overflow-hidden"
+              >
+                <div className="relative min-h-0 overflow-y-auto overflow-x-hidden flex flex-col px-6 md:px-[104px] lg:px-[118px] pt-14 pb-[76px] md:pt-12 md:pb-6 [@media(min-width:768px)_and_(max-height:720px)]:pt-7 [@media(min-width:768px)_and_(max-height:720px)]:pb-4">
+                  {/* Delicate antique-gold inset framing above the footer */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-3 sm:inset-6 border border-[#DFBE7B]/20"
+                  >
+                    <CornerBracket position="tl" className="w-10 h-10 sm:w-14 sm:h-14 text-[#DFBE7B]/85 absolute -top-1 -left-1" />
+                    <CornerBracket position="tr" className="w-10 h-10 sm:w-14 sm:h-14 text-[#DFBE7B]/85 absolute -top-1 -right-1" />
+                    <CornerBracket position="bl" className="w-10 h-10 sm:w-14 sm:h-14 text-[#DFBE7B]/85 absolute -bottom-1 -left-1" />
+                    <CornerBracket position="br" className="w-10 h-10 sm:w-14 sm:h-14 text-[#DFBE7B]/85 absolute -bottom-1 -right-1" />
+                  </div>
+
+                  <div className="relative z-10 my-auto w-full max-w-3xl mx-auto">
+                    <div
+                      data-parallax-section="countdown"
+                      data-parallax-speed="0.12"
+                      data-parallax-max="36"
+                    >
+                      <RevealFromSide
+                        from="left"
+                        delayMs={60}
+                        durationMs={780}
+                        forceVisible={activeSectionId === 'countdown'}
+                      >
+                        <p className="text-[11px] font-medium tracking-[0.28em] uppercase text-[#DFBE7B]/85">
+                          Counting down to
+                        </p>
+                        <h2
+                          data-testid="countdown-target-title"
+                          className="mt-2 font-editorial text-4xl sm:text-5xl font-medium text-[#FAF5EC]"
+                        >
+                          {countdownTargetEvent.title}
+                        </h2>
+                        <p
+                          data-testid="countdown-target-schedule"
+                          className="mt-1.5 text-xs sm:text-sm tracking-[0.16em] uppercase text-[#EAD29F]/85 tabular-nums"
+                        >
+                          {countdownTargetEvent.dateLabel} · {countdownTargetEvent.timeLabel} (IST)
+                        </p>
+                      </RevealFromSide>
+                    </div>
+
+                    <div
+                      data-parallax-section="countdown"
+                      data-parallax-speed="0.22"
+                      data-parallax-max="64"
+                      className="mt-7 sm:mt-8"
+                    >
+                      <RevealFromSide
+                        from="right"
+                        delayMs={150}
+                        durationMs={820}
+                        forceVisible={activeSectionId === 'countdown'}
+                      >
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 max-w-xl mx-auto">
+                          {[
+                            { label: 'Days', value: String(countdown.days) },
+                            { label: 'Hours', value: String(countdown.hours).padStart(2, '0') },
+                            { label: 'Minutes', value: String(countdown.minutes).padStart(2, '0') },
+                            { label: 'Seconds', value: String(countdown.seconds).padStart(2, '0') },
+                          ].map((unit) => (
+                            <div
+                              key={unit.label}
+                              className="rounded-xl border border-[#DFBE7B]/35 bg-[#3A070E]/60 px-4 py-5 shadow-[0_12px_28px_rgba(16,2,5,0.28)]"
+                            >
+                              <p className="font-editorial text-4xl sm:text-5xl font-medium text-[#FAF5EC] tabular-nums leading-none">
+                                {unit.value}
+                              </p>
+                              <p className="mt-2 text-[10px] font-medium tracking-[0.24em] uppercase text-[#DFBE7B]/85">
+                                {unit.label}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </RevealFromSide>
+                    </div>
+
+                    {/* Event Selector — strictly scoped to the events this guest is invited to */}
+                    {eventDetails.length > 1 && (
+                      <div
+                        data-parallax-section="countdown"
+                        data-parallax-speed="0.14"
+                        data-parallax-max="42"
+                        className="mt-7 sm:mt-8"
+                      >
+                        <RevealFromSide
+                          from="up"
+                          delayMs={240}
+                          durationMs={780}
+                          forceVisible={activeSectionId === 'countdown'}
+                        >
+                          <p className="text-[10px] font-medium tracking-[0.26em] uppercase text-[#EAD29F]/75 mb-3">
+                            Choose celebration
+                          </p>
+                          <div
+                            role="group"
+                            aria-label="Choose event to count down to"
+                            data-testid="countdown-event-selector"
+                            className="flex flex-wrap items-center justify-center gap-2"
+                          >
+                            {eventDetails.map((ev) => {
+                              const isSelected = countdownTargetEvent.id === ev.id;
+                              return (
+                                <button
+                                  key={ev.id}
+                                  type="button"
+                                  onClick={() => setSelectedCountdownEventId(ev.id)}
+                                  aria-pressed={isSelected}
+                                  data-testid={`countdown-select-${ev.id}`}
+                                  className={`rounded-lg border px-3.5 py-2 text-xs font-medium tracking-wide transition-colors cursor-pointer ${
+                                    isSelected
+                                      ? 'border-[#DFBE7B] bg-[#DFBE7B] text-[#3A070E] shadow-sm'
+                                      : 'border-[#DFBE7B]/40 bg-[#3A070E]/50 text-[#FAF5EC] hover:bg-[#63111D]/80'
+                                  }`}
+                                >
+                                  {ev.title}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </RevealFromSide>
+                      </div>
+                    )}
+
+                    {/* Back to Welcome action on the final Countdown scene */}
+                    <RevealFromSide
+                      from="up"
+                      delayMs={300}
+                      durationMs={780}
+                      forceVisible={activeSectionId === 'countdown'}
+                    >
+                      <div className="mt-6 sm:mt-7 flex justify-center">
                         <button
                           type="button"
                           onClick={() => scrollToSection('hero')}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#E6D194] bg-[#FFF9E2]/90 px-4 py-1.5 [@media(max-height:700px)]:py-1 sm:px-5 sm:py-1.5 text-[10px] sm:text-[11px] font-semibold tracking-[0.22em] uppercase text-[#6B4A23] hover:border-[#9E2A2B]/45 hover:text-[#4D0A14] transition-colors cursor-pointer"
+                          data-testid="back-to-welcome-button"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#DFBE7B]/45 bg-[#3A070E]/75 px-4 py-1.5 sm:px-5 text-[10px] sm:text-[11px] font-semibold tracking-[0.22em] uppercase text-[#EAD29F] hover:border-[#DFBE7B] hover:bg-[#5E101B]/85 hover:text-[#FAF5EC] transition-colors cursor-pointer"
                         >
                           <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
                           Back to Welcome
@@ -3178,21 +3223,21 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                     </RevealFromSide>
                   </div>
                 </div>
-              </div>
 
-              {/* Thin Royal Maroon Closing Colophon Footer */}
-              <footer
-                ref={closingFooterRef}
-                data-testid="ai-colophon-footer"
-                className="relative z-30 w-full bg-[radial-gradient(circle_at_center,#74111D_0%,#4D0A14_60%,#34060D_100%)] border-t border-[#DFBE7B]/40 px-3 sm:px-5 pt-1.5 sm:pt-2 pb-[max(0.45rem,env(safe-area-inset-bottom))] text-center text-[10px] sm:text-[11px] leading-[1.35] text-[#FAF5EC]/95"
-              >
-                <p className="w-full mx-auto">
-                  We both are engineers, yet vibecoded this entire website—even our piano cover got an AI-assisted refinement. And in case you were wondering, this footer was written by AI too. Consistency is key; laziness is a feature.
-                </p>
-              </footer>
+                {/* Thin Royal Maroon Closing Colophon Footer on the final scene */}
+                <footer
+                  ref={closingFooterRef}
+                  data-testid="ai-colophon-footer"
+                  className="relative z-30 w-full bg-[#2B040A]/92 border-t border-[#DFBE7B]/35 px-3 sm:px-5 pt-1.5 sm:pt-2 pb-[max(0.45rem,env(safe-area-inset-bottom))] text-center text-[10px] sm:text-[11px] leading-[1.35] text-[#FAF5EC]/95"
+                >
+                  <p className="w-full mx-auto">
+                    We both are engineers, yet vibecoded this entire website—even our piano cover got an AI-assisted refinement. And in case you were wondering, this footer was written by AI too. Consistency is key; laziness is a feature.
+                  </p>
+                </footer>
+              </div>
             </div>
-          </div>
-        </div>
+          </section>
+        )}
       </div>
 
       {/* DEDICATED MEHENDI / COCKTAIL RSVP MODAL DIALOG */}

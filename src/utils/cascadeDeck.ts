@@ -57,6 +57,14 @@ export function buildInviteCascadeSections(
     });
   }
 
+  sections.push({
+    id: 'closing',
+    kind: 'closing',
+    label: 'Blessings',
+    theme: 'yellow',
+    singleScreen: true,
+  });
+
   if (hasCountdown) {
     sections.push({
       id: 'countdown',
@@ -66,14 +74,6 @@ export function buildInviteCascadeSections(
       singleScreen: true,
     });
   }
-
-  sections.push({
-    id: 'closing',
-    kind: 'closing',
-    label: 'Blessings',
-    theme: 'yellow',
-    singleScreen: true,
-  });
 
   return sections;
 }
@@ -303,6 +303,14 @@ export function buildCinemaScenes(
     });
   });
 
+  scenes.push({
+    id: 'closing',
+    chapterId: 'closing',
+    kind: 'closing',
+    label: 'Blessings',
+    theme: 'yellow',
+  });
+
   if (hasCountdown) {
     scenes.push({
       id: 'countdown',
@@ -312,14 +320,6 @@ export function buildCinemaScenes(
       theme: 'maroon',
     });
   }
-
-  scenes.push({
-    id: 'closing',
-    chapterId: 'closing',
-    kind: 'closing',
-    label: 'Blessings',
-    theme: 'yellow',
-  });
 
   return scenes;
 }

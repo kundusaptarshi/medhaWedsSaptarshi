@@ -10,6 +10,7 @@ import type {
   MehendiRsvpStatusFilter,
   RsvpAlcoholChoice,
   RsvpAlcoholPreference,
+  RsvpAttendance,
   RsvpFoodPreference,
   ValidationResult,
   WeddingEvent,
@@ -638,17 +639,36 @@ export function clampRsvpHeadcount(raw: unknown, fallback = 1): number {
 }
 
 /**
- * Normalizes a single guest's food & beverage preferences.
+ * Normalizes a single guest's attendance and food/beverage preferences.
+ * When `attending === 'not_coming'`, all food/beverage preferences are forced to `null`.
  */
-export function normalizeGuestRsvpPreference(raw: unknown): GuestRsvpPreference {
+export function normalizeGuestRsvpPreference(
+  raw: unknown,
+  defaultAttending: RsvpAttendance = 'coming'
+): GuestRsvpPreference {
   if (!raw || typeof raw !== 'object') {
     return {
+      attending: defaultAttending,
       foodPreference: null,
       alcoholPreference: null,
       alcoholChoice: null,
     };
   }
   const obj = raw as Record<string, unknown>;
+  const attending: RsvpAttendance =
+    obj.attending === 'coming' || obj.attending === 'not_coming'
+      ? obj.attending
+      : defaultAttending;
+
+  if (attending === 'not_coming') {
+    return {
+      attending: 'not_coming',
+      foodPreference: null,
+      alcoholPreference: null,
+      alcoholChoice: null,
+    };
+  }
+
   const foodPreference: RsvpFoodPreference | null =
     obj.foodPreference === 'veg' || obj.foodPreference === 'non_veg'
       ? obj.foodPreference
@@ -663,6 +683,7 @@ export function normalizeGuestRsvpPreference(raw: unknown): GuestRsvpPreference 
       : null;
 
   return {
+    attending: 'coming',
     foodPreference,
     alcoholPreference,
     alcoholChoice,
@@ -672,19 +693,44 @@ export function normalizeGuestRsvpPreference(raw: unknown): GuestRsvpPreference 
 /**
  * Strictly normalizes a Mehendi/Cocktail RSVP entry into the canonical per-guest format:
  * - Always returns `{ attending, headcount, guests }`.
- * - For `'coming'`: `headcount` is an integer 1..20 matching `guests.length`, where each
- *   guest entry enforces `alcoholChoice == null` whenever `alcoholPreference !== 'alcohol'`.
- * - Backward compatible: upgrades legacy single-guest docs that only have top-level
- *   `foodPreference`, `alcoholPreference`, `alcoholChoice` into a 1-guest `guests` array.
- * - For `'not_coming'`: `headcount` is `null` and `guests` is `[]`.
+ * - Each guest entry holds its own `attending` (`'coming' | 'not_coming'`), plus food &
+ *   beverage preferences (forced to `null` whenever that guest is `'not_coming'`).
+ * - Top-level `attending` is `'coming'` if at least one guest is coming (with `headcount`
+ *   equal to the count of coming guests), or `'not_coming'` with `headcount: null` if all
+ *   guests are not coming.
+ * - Backward compatible: upgrades legacy entries where individual guests omitted `attending`,
+ *   legacy single-guest top-level preference docs, and legacy `not_coming` docs with `guests: []`.
  * - Returns `null` for unanswered or invalid entries.
  */
 export function normalizeMehendiRsvpEntry(raw: unknown): EventRsvpEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const entry = raw as Record<string, unknown>;
-  const attending = entry.attending;
+  const topAttending = entry.attending;
 
-  if (attending === 'not_coming') {
+  if (Array.isArray(entry.guests) && entry.guests.length > 0) {
+    const fallbackAttending: RsvpAttendance =
+      topAttending === 'not_coming' ? 'not_coming' : 'coming';
+    const guests = entry.guests
+      .slice(0, BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX)
+      .map((g) => normalizeGuestRsvpPreference(g, fallbackAttending));
+
+    const comingCount = guests.filter((g) => g.attending === 'coming').length;
+    if (comingCount > 0) {
+      return {
+        attending: 'coming',
+        headcount: comingCount,
+        guests,
+      };
+    }
+
+    return {
+      attending: 'not_coming',
+      headcount: null,
+      guests,
+    };
+  }
+
+  if (topAttending === 'not_coming') {
     return {
       attending: 'not_coming',
       headcount: null,
@@ -692,32 +738,14 @@ export function normalizeMehendiRsvpEntry(raw: unknown): EventRsvpEntry | null {
     };
   }
 
-  if (attending === 'coming') {
-    if (Array.isArray(entry.guests) && entry.guests.length > 0) {
-      const targetCount = clampRsvpHeadcount(entry.headcount, entry.guests.length);
-      const sliced = entry.guests
-        .slice(0, targetCount)
-        .map((g) => normalizeGuestRsvpPreference(g));
-      while (sliced.length < targetCount) {
-        sliced.push({
-          foodPreference: null,
-          alcoholPreference: null,
-          alcoholChoice: null,
-        });
-      }
-      return {
-        attending: 'coming',
-        headcount: sliced.length,
-        guests: sliced,
-      };
-    }
-
+  if (topAttending === 'coming') {
     // Legacy single-guest fallback
-    const legacyGuest = normalizeGuestRsvpPreference(entry);
+    const legacyGuest = normalizeGuestRsvpPreference(entry, 'coming');
     const targetCount = clampRsvpHeadcount(entry.headcount, 1);
     const guests: GuestRsvpPreference[] = [legacyGuest];
     while (guests.length < targetCount) {
       guests.push({
+        attending: 'coming',
         foodPreference: null,
         alcoholPreference: null,
         alcoholChoice: null,
@@ -821,6 +849,7 @@ export function getGenericInvitationRsvps(
 
 export function createEmptyGuestRsvpDraft(): GuestRsvpPreferenceDraft {
   return {
+    attending: '',
     foodPreference: '',
     alcoholPreference: '',
     alcoholChoice: '',
@@ -840,12 +869,22 @@ export function resizeGuestRsvpDrafts(
   for (let i = 0; i < count; i++) {
     if (i < current.length) {
       const existing = current[i];
-      next.push({
-        foodPreference: existing.foodPreference,
-        alcoholPreference: existing.alcoholPreference,
-        alcoholChoice:
-          existing.alcoholPreference === 'alcohol' ? existing.alcoholChoice : '',
-      });
+      if (existing.attending === 'not_coming') {
+        next.push({
+          attending: 'not_coming',
+          foodPreference: '',
+          alcoholPreference: '',
+          alcoholChoice: '',
+        });
+      } else {
+        next.push({
+          attending: existing.attending,
+          foodPreference: existing.foodPreference,
+          alcoholPreference: existing.alcoholPreference,
+          alcoholChoice:
+            existing.alcoholPreference === 'alcohol' ? existing.alcoholChoice : '',
+        });
+      }
     } else {
       next.push(createEmptyGuestRsvpDraft());
     }
@@ -860,7 +899,6 @@ export function createEmptyMehendiRsvpDraft(
   const count = clampRsvpHeadcount(initialHeadcount, 1);
   return {
     guestName,
-    attending: '',
     headcount: count,
     guests: resizeGuestRsvpDrafts([], count),
   };
@@ -878,35 +916,44 @@ export function buildInitialMehendiRsvpDraft(
   if (!existingEntry) {
     return createEmptyMehendiRsvpDraft(guestName, safeDefault);
   }
-  if (existingEntry.attending === 'not_coming') {
+
+  const normalized = normalizeMehendiRsvpEntry(existingEntry);
+  if (!normalized) {
+    return createEmptyMehendiRsvpDraft(guestName, safeDefault);
+  }
+
+  // Legacy `not_coming` entries stored `guests: []` — hydrate all default guest rows as `not_coming`.
+  if (normalized.attending === 'not_coming' && normalized.guests.length === 0) {
     return {
       guestName,
-      attending: 'not_coming',
       headcount: safeDefault,
-      guests: resizeGuestRsvpDrafts([], safeDefault),
+      guests: Array.from({ length: safeDefault }, () => ({
+        attending: 'not_coming',
+        foodPreference: '',
+        alcoholPreference: '',
+        alcoholChoice: '',
+      })),
     };
   }
 
-  const normalized = normalizeMehendiRsvpEntry(existingEntry);
-  const savedGuests = normalized?.guests ?? [];
-  const headcount = clampRsvpHeadcount(
-    normalized?.headcount ?? savedGuests.length,
-    safeDefault
-  );
+  const savedGuests = normalized.guests;
+  const totalCount = clampRsvpHeadcount(savedGuests.length, safeDefault);
   const guestDrafts: GuestRsvpPreferenceDraft[] = resizeGuestRsvpDrafts(
     savedGuests.map((g) => ({
-      foodPreference: g.foodPreference ?? '',
-      alcoholPreference: g.alcoholPreference ?? '',
+      attending: g.attending,
+      foodPreference: g.attending === 'coming' ? g.foodPreference ?? '' : '',
+      alcoholPreference: g.attending === 'coming' ? g.alcoholPreference ?? '' : '',
       alcoholChoice:
-        g.alcoholPreference === 'alcohol' ? g.alcoholChoice ?? '' : '',
+        g.attending === 'coming' && g.alcoholPreference === 'alcohol'
+          ? g.alcoholChoice ?? ''
+          : '',
     })),
-    headcount
+    totalCount
   );
 
   return {
     guestName,
-    attending: 'coming',
-    headcount,
+    headcount: totalCount,
     guests: guestDrafts,
   };
 }
@@ -914,17 +961,20 @@ export function buildInitialMehendiRsvpDraft(
 export interface ValidateMehendiRsvpOptions {
   requireGuestName: boolean;
   allowEmptyAttendance?: boolean;
-  /** When provided (Without Family invitations), forces the exact fixed headcount. */
+  /** When provided (Without Family invitations), forces the exact fixed guest count. */
   fixedHeadcount?: number;
 }
 
 /**
- * Validates and normalizes a multi-guest Mehendi/Cocktail RSVP draft.
+ * Validates and normalizes a multi-guest Mehendi/Cocktail RSVP draft with per-guest Coming/Not Coming.
  * - Enforces required Guest Name when `requireGuestName` is true (generic invites).
- * - Resets headcount to `null` and guests to `[]` when Not Coming.
- * - When Coming, resolves active headcount (fixedHeadcount when Without Family, else draft.headcount 1..20)
- *   and validates each guest row (`Guest 1`..`Guest N`), enforcing `alcoholChoice == null`
- *   whenever `alcoholPreference !== 'alcohol'`.
+ * - Resolves total guest rows (fixedHeadcount when Without Family, else draft.headcount 1..20).
+ * - If all guest rows have empty attendance (`''`): returns `entry: null` when `allowEmptyAttendance`
+ *   is true, otherwise returns a validation error.
+ * - Each guest must choose `'coming'` or `'not_coming'`. Coming guests require food, beverage,
+ *   and (when alcohol) alcoholChoice; Not Coming guests always store `null` for all preferences.
+ * - Top-level `attending` is `'coming'` if >= 1 guest is coming (with `headcount` = coming guest count),
+ *   or `'not_coming'` with `headcount: null` when every guest is `'not_coming'`.
  */
 export function validateMehendiRsvpDraft(
   draft: MehendiRsvpDraft,
@@ -948,7 +998,14 @@ export function validateMehendiRsvpDraft(
     }
   }
 
-  if (draft.attending === '') {
+  const targetCount = clampRsvpHeadcount(
+    options.fixedHeadcount !== undefined ? options.fixedHeadcount : draft.headcount,
+    1
+  );
+  const resized = resizeGuestRsvpDrafts(draft.guests, targetCount);
+
+  const allUnselected = resized.every((g) => g.attending === '');
+  if (allUnselected) {
     if (options.allowEmptyAttendance) {
       return {
         valid: errors.length === 0,
@@ -957,7 +1014,7 @@ export function validateMehendiRsvpDraft(
         guestName: trimmedName,
       };
     }
-    errors.push('Please select whether you are Coming or Not Coming.');
+    errors.push('Please select Coming or Not Coming for each guest.');
     return {
       valid: false,
       errors,
@@ -966,26 +1023,27 @@ export function validateMehendiRsvpDraft(
     };
   }
 
-  if (draft.attending === 'not_coming') {
-    return {
-      valid: errors.length === 0,
-      errors,
-      entry: {
-        attending: 'not_coming',
-        headcount: null,
-        guests: [],
-      },
-      guestName: trimmedName,
-    };
-  }
-
-  const targetHeadcount = clampRsvpHeadcount(
-    options.fixedHeadcount !== undefined ? options.fixedHeadcount : draft.headcount,
-    1
-  );
-  const resized = resizeGuestRsvpDrafts(draft.guests, targetHeadcount);
   const normalizedGuests: GuestRsvpPreference[] = resized.map((g, idx) => {
     const guestLabel = `Guest ${idx + 1}`;
+    if (g.attending !== 'coming' && g.attending !== 'not_coming') {
+      errors.push(`${guestLabel}: Please select Coming or Not Coming.`);
+      return {
+        attending: 'not_coming',
+        foodPreference: null,
+        alcoholPreference: null,
+        alcoholChoice: null,
+      };
+    }
+
+    if (g.attending === 'not_coming') {
+      return {
+        attending: 'not_coming',
+        foodPreference: null,
+        alcoholPreference: null,
+        alcoholChoice: null,
+      };
+    }
+
     if (!g.foodPreference) {
       errors.push(`${guestLabel}: Please select Veg or Non-Veg.`);
     }
@@ -994,17 +1052,31 @@ export function validateMehendiRsvpDraft(
     } else if (g.alcoholPreference === 'alcohol' && !g.alcoholChoice) {
       errors.push(`${guestLabel}: Please select an Alcohol type.`);
     }
-    return normalizeGuestRsvpPreference({
-      foodPreference: g.foodPreference || null,
-      alcoholPreference: g.alcoholPreference || null,
-      alcoholChoice:
-        g.alcoholPreference === 'alcohol' ? g.alcoholChoice || null : null,
-    });
+    return normalizeGuestRsvpPreference(
+      {
+        attending: 'coming',
+        foodPreference: g.foodPreference || null,
+        alcoholPreference: g.alcoholPreference || null,
+        alcoholChoice:
+          g.alcoholPreference === 'alcohol' ? g.alcoholChoice || null : null,
+      },
+      'coming'
+    );
   });
 
+  if (errors.length > 0) {
+    return {
+      valid: false,
+      errors,
+      entry: null,
+      guestName: trimmedName,
+    };
+  }
+
+  const comingCount = normalizedGuests.filter((g) => g.attending === 'coming').length;
   const normalized = normalizeMehendiRsvpEntry({
-    attending: 'coming',
-    headcount: targetHeadcount,
+    attending: comingCount > 0 ? 'coming' : 'not_coming',
+    headcount: comingCount > 0 ? comingCount : null,
     guests: normalizedGuests,
   });
 
@@ -1110,11 +1182,19 @@ export function filterMehendiRsvpRows(
     if (sideFilter !== 'all' && row.side !== sideFilter) {
       return false;
     }
-    if (statusFilter === 'coming' && row.entry?.attending !== 'coming') {
-      return false;
+    if (statusFilter === 'coming') {
+      const hasComing =
+        row.entry !== null &&
+        (row.entry.attending === 'coming' ||
+          row.entry.guests.some((g) => g.attending === 'coming'));
+      if (!hasComing) return false;
     }
-    if (statusFilter === 'not_coming' && row.entry?.attending !== 'not_coming') {
-      return false;
+    if (statusFilter === 'not_coming') {
+      const hasNotComing =
+        row.entry !== null &&
+        (row.entry.attending === 'not_coming' ||
+          row.entry.guests.some((g) => g.attending === 'not_coming'));
+      if (!hasNotComing) return false;
     }
     if (statusFilter === 'pending' && row.entry !== null) {
       return false;
@@ -1135,8 +1215,9 @@ export interface MehendiRsvpSummaryCounts {
   total: number;
   /** Total individual guests confirmed coming across all per-guest entries. */
   coming: number;
-  /** Number of invitations/submissions marked Coming. */
+  /** Number of invitations/submissions with at least one guest marked Coming. */
   comingResponses: number;
+  /** Total individual guests marked Not Coming (or legacy not_coming responses). */
   notComing: number;
   pending: number;
   veg: number;
@@ -1179,34 +1260,34 @@ export function summarizeMehendiRsvpRows(
       summary.pending += 1;
       continue;
     }
-    if (entry.attending === 'coming') {
-      summary.comingResponses += 1;
-      const guestList =
-        entry.guests.length > 0
-          ? entry.guests
-          : Array.from(
-              { length: clampRsvpHeadcount(entry.headcount, 1) },
-              () => ({
-                foodPreference: null,
-                alcoholPreference: null,
-                alcoholChoice: null,
-              })
-            );
-      summary.coming += guestList.length;
 
-      for (const guest of guestList) {
-        if (guest.foodPreference === 'veg') summary.veg += 1;
-        else if (guest.foodPreference === 'non_veg') summary.nonVeg += 1;
+    if (entry.guests.length > 0) {
+      let rowHasComing = false;
+      for (const guest of entry.guests) {
+        if (guest.attending === 'coming') {
+          rowHasComing = true;
+          summary.coming += 1;
+          if (guest.foodPreference === 'veg') summary.veg += 1;
+          else if (guest.foodPreference === 'non_veg') summary.nonVeg += 1;
 
-        if (guest.alcoholPreference === 'alcohol') {
-          summary.alcohol += 1;
-          if (guest.alcoholChoice) {
-            summary.alcoholChoices[guest.alcoholChoice] += 1;
+          if (guest.alcoholPreference === 'alcohol') {
+            summary.alcohol += 1;
+            if (guest.alcoholChoice) {
+              summary.alcoholChoices[guest.alcoholChoice] += 1;
+            }
+          } else if (guest.alcoholPreference === 'no_alcohol') {
+            summary.noAlcohol += 1;
           }
-        } else if (guest.alcoholPreference === 'no_alcohol') {
-          summary.noAlcohol += 1;
+        } else if (guest.attending === 'not_coming') {
+          summary.notComing += 1;
         }
       }
+      if (rowHasComing) {
+        summary.comingResponses += 1;
+      }
+    } else if (entry.attending === 'coming') {
+      summary.comingResponses += 1;
+      summary.coming += clampRsvpHeadcount(entry.headcount, 1);
     } else if (entry.attending === 'not_coming') {
       summary.notComing += 1;
     } else {
@@ -1217,25 +1298,50 @@ export function summarizeMehendiRsvpRows(
   return summary;
 }
 
+export function formatGuestAttendanceLabel(
+  guest?: Pick<GuestRsvpPreference, 'attending'> | null
+): string {
+  if (!guest) return '—';
+  return guest.attending === 'coming' ? 'Coming' : 'Not Coming';
+}
+
 export function formatEventAttendanceLabel(entry?: EventRsvpEntry | null): string {
   if (!entry) return 'Pending';
+  if (entry.guests.length > 0) {
+    let coming = 0;
+    let notComing = 0;
+    for (const g of entry.guests) {
+      if (g.attending === 'coming') coming += 1;
+      else if (g.attending === 'not_coming') notComing += 1;
+    }
+    if (coming > 0 && notComing > 0) {
+      return `${coming} Coming · ${notComing} Not Coming`;
+    }
+    if (coming > 0) return 'Coming';
+    return 'Not Coming';
+  }
   return entry.attending === 'coming' ? 'Coming' : 'Not Coming';
 }
 
 export function formatGuestFoodLabel(guest?: GuestRsvpPreference | null): string {
-  if (!guest || !guest.foodPreference) return '—';
+  if (!guest || guest.attending !== 'coming' || !guest.foodPreference) return '—';
   return guest.foodPreference === 'veg' ? 'Veg' : 'Non-Veg';
 }
 
 export function formatGuestAlcoholLabel(guest?: GuestRsvpPreference | null): string {
-  if (!guest || !guest.alcoholPreference) return '—';
+  if (!guest || guest.attending !== 'coming' || !guest.alcoholPreference) return '—';
   return guest.alcoholPreference === 'alcohol' ? 'Alcohol' : 'Non-Alcohol';
 }
 
 export function formatGuestAlcoholChoiceLabel(
   guest?: GuestRsvpPreference | null
 ): string {
-  if (!guest || guest.alcoholPreference !== 'alcohol' || !guest.alcoholChoice) {
+  if (
+    !guest ||
+    guest.attending !== 'coming' ||
+    guest.alcoholPreference !== 'alcohol' ||
+    !guest.alcoholChoice
+  ) {
     return '—';
   }
   const found = RSVP_ALCOHOL_CHOICES.find((opt) => opt.value === guest.alcoholChoice);
@@ -1243,13 +1349,15 @@ export function formatGuestAlcoholChoiceLabel(
 }
 
 export function formatEventFoodLabel(entry?: EventRsvpEntry | null): string {
-  if (!entry || entry.attending !== 'coming' || entry.guests.length === 0) return '—';
-  if (entry.guests.length === 1) {
-    return formatGuestFoodLabel(entry.guests[0]);
+  if (!entry || entry.attending !== 'coming') return '—';
+  const comingGuests = entry.guests.filter((g) => g.attending === 'coming');
+  if (comingGuests.length === 0) return '—';
+  if (comingGuests.length === 1) {
+    return formatGuestFoodLabel(comingGuests[0]);
   }
   let veg = 0;
   let nonVeg = 0;
-  for (const g of entry.guests) {
+  for (const g of comingGuests) {
     if (g.foodPreference === 'veg') veg += 1;
     else if (g.foodPreference === 'non_veg') nonVeg += 1;
   }
@@ -1260,13 +1368,15 @@ export function formatEventFoodLabel(entry?: EventRsvpEntry | null): string {
 }
 
 export function formatEventAlcoholLabel(entry?: EventRsvpEntry | null): string {
-  if (!entry || entry.attending !== 'coming' || entry.guests.length === 0) return '—';
-  if (entry.guests.length === 1) {
-    return formatGuestAlcoholLabel(entry.guests[0]);
+  if (!entry || entry.attending !== 'coming') return '—';
+  const comingGuests = entry.guests.filter((g) => g.attending === 'coming');
+  if (comingGuests.length === 0) return '—';
+  if (comingGuests.length === 1) {
+    return formatGuestAlcoholLabel(comingGuests[0]);
   }
   let alcohol = 0;
   let nonAlcohol = 0;
-  for (const g of entry.guests) {
+  for (const g of comingGuests) {
     if (g.alcoholPreference === 'alcohol') alcohol += 1;
     else if (g.alcoholPreference === 'no_alcohol') nonAlcohol += 1;
   }
@@ -1277,12 +1387,14 @@ export function formatEventAlcoholLabel(entry?: EventRsvpEntry | null): string {
 }
 
 export function formatAlcoholChoiceLabel(entry?: EventRsvpEntry | null): string {
-  if (!entry || entry.attending !== 'coming' || entry.guests.length === 0) return '—';
-  if (entry.guests.length === 1) {
-    return formatGuestAlcoholChoiceLabel(entry.guests[0]);
+  if (!entry || entry.attending !== 'coming') return '—';
+  const comingGuests = entry.guests.filter((g) => g.attending === 'coming');
+  if (comingGuests.length === 0) return '—';
+  if (comingGuests.length === 1) {
+    return formatGuestAlcoholChoiceLabel(comingGuests[0]);
   }
   const counts = new Map<RsvpAlcoholChoice, number>();
-  for (const g of entry.guests) {
+  for (const g of comingGuests) {
     if (g.alcoholPreference === 'alcohol' && g.alcoholChoice) {
       counts.set(g.alcoholChoice, (counts.get(g.alcoholChoice) ?? 0) + 1);
     }

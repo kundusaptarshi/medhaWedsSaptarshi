@@ -114,33 +114,41 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
 
   const activeGuests = resizeGuestRsvpDrafts(draft.guests, activeHeadcount);
 
-  const hasAnySelection = draft.attending !== '';
+  const hasAnySelection = activeGuests.some((g) => g.attending !== '');
 
-  const handleToggleAttendance = (option: RsvpAttendance) => {
+  const handleGuestAttendanceChange = (
+    guestIndex: number,
+    option: RsvpAttendance
+  ) => {
     if (fieldsLocked) return;
     setLocalErrors([]);
     setDraft((cur) => {
-      if (!isGeneric && cur.attending === option) {
-        return createEmptyMehendiRsvpDraft(
-          cur.guestName,
-          resolvedDefaultHeadcount
-        );
-      }
-      if (option === 'not_coming') {
-        return {
-          ...cur,
-          attending: 'not_coming',
-        };
-      }
-      const nextCount = canEditHeadcount
-        ? clampRsvpHeadcount(cur.headcount, 1)
-        : clampRsvpHeadcount(fixedGuestCount, 1);
-      return {
-        ...cur,
-        attending: 'coming',
-        headcount: nextCount,
-        guests: resizeGuestRsvpDrafts(cur.guests, nextCount),
-      };
+      const nextGuests = resizeGuestRsvpDrafts(cur.guests, activeHeadcount).map(
+        (g, idx) => {
+          if (idx !== guestIndex) return g;
+          if (!isGeneric && g.attending === option) {
+            return {
+              attending: '' as const,
+              foodPreference: '' as const,
+              alcoholPreference: '' as const,
+              alcoholChoice: '' as const,
+            };
+          }
+          if (option === 'not_coming') {
+            return {
+              attending: 'not_coming' as const,
+              foodPreference: '' as const,
+              alcoholPreference: '' as const,
+              alcoholChoice: '' as const,
+            };
+          }
+          return {
+            ...g,
+            attending: 'coming' as const,
+          };
+        }
+      );
+      return { ...cur, guests: nextGuests };
     });
   };
 
@@ -311,63 +319,21 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
                     data-testid="mehendi-rsvp-name-lock-hint"
                     className="mt-1.5 text-[11px] text-[#7F1924]"
                   >
-                    Enter your name above to unlock attendance and preference selections.
+                    Enter your name above to unlock guest attendance and preference selections.
                   </p>
                 )}
               </div>
             )}
 
-            {/* Attendance */}
-            <fieldset
-              disabled={fieldsLocked}
-              className={fieldsLocked ? 'opacity-50 select-none' : undefined}
+            {/* Guest Count & Real-Time Per-Guest Attendance + Preferences */}
+            <div
+              className={`space-y-4 ${
+                fieldsLocked ? 'opacity-50 select-none' : ''
+              }`}
             >
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <legend className="text-xs font-semibold text-[#4C373A]">
-                  Attendance
-                </legend>
-                {!isGeneric && hasAnySelection && (
-                  <button
-                    type="button"
-                    onClick={handleClearSelections}
-                    data-testid="mehendi-rsvp-clear"
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-[#7F1924] hover:bg-[#F9E8AE] transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                    Clear
-                  </button>
-                )}
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                {(['coming', 'not_coming'] as const).map((opt) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    disabled={fieldsLocked}
-                    onClick={() => handleToggleAttendance(opt)}
-                    aria-pressed={draft.attending === opt}
-                    data-testid={`mehendi-rsvp-attendance-${opt}`}
-                    className={`flex items-center justify-center gap-2 min-h-[44px] rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-colors select-none disabled:cursor-not-allowed ${
-                      draft.attending === opt
-                        ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14] shadow-xs'
-                        : 'border-[#E6D194] bg-[#FFFDF0] text-[#4C373A] hover:border-[#C89D54]'
-                    } ${fieldsLocked ? '' : 'cursor-pointer'}`}
-                  >
-                    <span>{opt === 'coming' ? 'Coming' : 'Not Coming'}</span>
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-
-            {/* Conditional Headcount & Real-Time Per-Guest Preferences (Coming Only) */}
-            {draft.attending === 'coming' && (
-              <div
-                className={`space-y-4 pt-3 border-t border-[#E6D194]/70 ${
-                  fieldsLocked ? 'opacity-50 select-none' : ''
-                }`}
-              >
-                {/* Headcount Counter — ONLY shown when With Family or Generic Invite */}
-                {canEditHeadcount ? (
+              {/* Headcount Counter — ONLY shown when With Family or Generic Invite */}
+              {canEditHeadcount ? (
+                <div className="space-y-2">
                   <div
                     data-testid="mehendi-rsvp-headcount-controls"
                     className="flex items-center justify-between gap-3 rounded-xl border border-[#E6D194] bg-[#FFFDF0] px-4 py-3"
@@ -377,7 +343,7 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
                         Number of Guests
                       </p>
                       <p className="text-[11px] text-[#7A6265]">
-                        Preferences below update for each guest in real time
+                        Mark Coming or Not Coming for each guest below
                       </p>
                     </div>
                     <div className="inline-flex items-center gap-2 shrink-0">
@@ -415,137 +381,220 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
                       </button>
                     </div>
                   </div>
-                ) : (
-                  <div
-                    data-testid="mehendi-rsvp-fixed-headcount-note"
-                    className="flex items-center justify-between gap-2 text-xs text-[#6B5457]"
-                  >
+                  {!isGeneric && hasAnySelection && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={handleClearSelections}
+                        data-testid="mehendi-rsvp-clear"
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-[#7F1924] hover:bg-[#F9E8AE] transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                        Clear selections
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div
+                  data-testid="mehendi-rsvp-fixed-headcount-note"
+                  className="flex items-center justify-between gap-2 text-xs text-[#6B5457]"
+                >
+                  <div className="flex items-baseline gap-2">
                     <span className="font-semibold text-[#4C373A]">
-                      Guest Preferences
+                      Guest Attendance &amp; Preferences
                     </span>
-                    <span className="tabular-nums">
-                      {activeHeadcount}{' '}
-                      {activeHeadcount === 1 ? 'invited guest' : 'invited guests'}
+                    <span className="tabular-nums text-[11px]">
+                      ({activeHeadcount}{' '}
+                      {activeHeadcount === 1 ? 'invited guest' : 'invited guests'})
                     </span>
                   </div>
-                )}
+                  {!isGeneric && hasAnySelection && (
+                    <button
+                      type="button"
+                      onClick={handleClearSelections}
+                      data-testid="mehendi-rsvp-clear"
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-[#7F1924] hover:bg-[#F9E8AE] transition-colors cursor-pointer shrink-0"
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                      Clear
+                    </button>
+                  )}
+                </div>
+              )}
 
-                {/* Real-Time Per-Guest Preference Rows */}
-                <div
-                  data-testid="mehendi-rsvp-guest-rows"
-                  className="space-y-3"
-                >
-                  {activeGuests.map((guest, idx) => {
-                    const individualLabel =
-                      !isGeneric && !withFamily && invitedGuestNames[idx]
-                        ? invitedGuestNames[idx]
-                        : null;
-                    return (
-                      <div
-                        key={idx}
-                        data-testid={`mehendi-rsvp-guest-row-${idx}`}
-                        className="rounded-xl border border-[#E6D194] bg-[#FFFDF0] p-3.5 sm:p-4 space-y-3"
-                      >
-                        <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-[#EDE0C4]">
-                          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#4D0A14]">
-                            Guest {idx + 1}
-                          </p>
-                          {individualLabel && (
-                            <span className="text-xs text-[#6B5457] truncate">
-                              {individualLabel}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Food Preference: Veg / Non-Veg */}
-                        <fieldset disabled={fieldsLocked}>
-                          <legend className="block text-[11px] font-semibold text-[#4C373A] mb-1.5">
-                            Food
-                          </legend>
-                          <div className="grid grid-cols-2 gap-2">
-                            {(['veg', 'non_veg'] as const).map((opt) => (
-                              <button
-                                key={opt}
-                                type="button"
-                                disabled={fieldsLocked}
-                                onClick={() => handleGuestFoodChange(idx, opt)}
-                                aria-pressed={guest.foodPreference === opt}
-                                data-testid={`mehendi-rsvp-guest-${idx}-food-${opt}`}
-                                className={`min-h-[40px] rounded-lg border px-3 py-2 text-xs font-medium transition-colors select-none disabled:cursor-not-allowed ${
-                                  guest.foodPreference === opt
-                                    ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
-                                    : 'border-[#E6D194] bg-[#FFF9E2]/60 text-[#4C373A] hover:border-[#C89D54]'
-                                } ${fieldsLocked ? '' : 'cursor-pointer'}`}
-                              >
-                                {opt === 'veg' ? 'Veg' : 'Non-Veg'}
-                              </button>
-                            ))}
-                          </div>
-                        </fieldset>
-
-                        {/* Beverage Preference: Alcohol / Non-Alcohol */}
-                        <fieldset disabled={fieldsLocked}>
-                          <legend className="block text-[11px] font-semibold text-[#4C373A] mb-1.5">
-                            Beverage
-                          </legend>
-                          <div className="grid grid-cols-2 gap-2">
-                            {(['alcohol', 'no_alcohol'] as const).map((opt) => (
-                              <button
-                                key={opt}
-                                type="button"
-                                disabled={fieldsLocked}
-                                onClick={() => handleGuestAlcoholChange(idx, opt)}
-                                aria-pressed={guest.alcoholPreference === opt}
-                                data-testid={`mehendi-rsvp-guest-${idx}-alcohol-${opt}`}
-                                className={`min-h-[40px] rounded-lg border px-3 py-2 text-xs font-medium transition-colors select-none disabled:cursor-not-allowed ${
-                                  guest.alcoholPreference === opt
-                                    ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
-                                    : 'border-[#E6D194] bg-[#FFF9E2]/60 text-[#4C373A] hover:border-[#C89D54]'
-                                } ${fieldsLocked ? '' : 'cursor-pointer'}`}
-                              >
-                                {opt === 'alcohol' ? 'Alcohol' : 'Non-Alcohol'}
-                              </button>
-                            ))}
-                          </div>
-                        </fieldset>
-
-                        {/* Conditional Alcohol Type Dropdown (ONLY when Alcohol selected) */}
-                        {guest.alcoholPreference === 'alcohol' && (
-                          <div>
-                            <label
-                              htmlFor={`mehendi-rsvp-guest-${idx}-alcohol-choice`}
-                              className="block text-[11px] font-semibold text-[#4C373A] mb-1.5"
-                            >
-                              Alcohol Type
-                            </label>
-                            <select
-                              id={`mehendi-rsvp-guest-${idx}-alcohol-choice`}
-                              data-testid={`mehendi-rsvp-guest-${idx}-alcohol-choice`}
-                              disabled={fieldsLocked}
-                              value={guest.alcoholChoice}
-                              onChange={(e) =>
-                                handleGuestAlcoholChoiceChange(
-                                  idx,
-                                  e.target.value as RsvpAlcoholChoice | ''
-                                )
-                              }
-                              className="w-full min-h-[40px] rounded-lg border border-[#E6D194] bg-[#FFF9E2]/70 px-3 py-2 text-xs text-[#231618] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 disabled:cursor-not-allowed cursor-pointer"
-                            >
-                              <option value="">Select alcohol type…</option>
-                              {RSVP_ALCOHOL_CHOICES.map((choice) => (
-                                <option key={choice.value} value={choice.value}>
-                                  {choice.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+              {/* Real-Time Per-Guest Attendance & Preference Rows */}
+              <div
+                data-testid="mehendi-rsvp-guest-rows"
+                className="space-y-3"
+              >
+                {activeGuests.map((guest, idx) => {
+                  const individualLabel =
+                    !isGeneric && !withFamily && invitedGuestNames[idx]
+                      ? invitedGuestNames[idx]
+                      : null;
+                  return (
+                    <div
+                      key={idx}
+                      data-testid={`mehendi-rsvp-guest-row-${idx}`}
+                      className="rounded-xl border border-[#E6D194] bg-[#FFFDF0] p-3.5 sm:p-4 space-y-3"
+                    >
+                      <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-[#EDE0C4]">
+                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#4D0A14]">
+                          Guest {idx + 1}
+                        </p>
+                        {individualLabel && (
+                          <span className="text-xs text-[#6B5457] truncate">
+                            {individualLabel}
+                          </span>
                         )}
                       </div>
-                    );
-                  })}
-                </div>
+
+                      {/* Per-Guest Attendance: Coming / Not Coming */}
+                      <fieldset disabled={fieldsLocked}>
+                        <legend className="block text-[11px] font-semibold text-[#4C373A] mb-1.5">
+                          Attendance
+                        </legend>
+                        <div className="grid grid-cols-2 gap-2">
+                          {(['coming', 'not_coming'] as const).map((opt) => {
+                            const isSelected = guest.attending === opt;
+                            const activeStyle =
+                              opt === 'coming'
+                                ? 'border-[#1E5E3E] bg-[#E6F2EA] text-[#184E32] shadow-xs'
+                                : 'border-[#9E2A2B] bg-[#F8E2E0] text-[#7F1924] shadow-xs';
+                            return (
+                              <button
+                                key={opt}
+                                type="button"
+                                disabled={fieldsLocked}
+                                onClick={() =>
+                                  handleGuestAttendanceChange(idx, opt)
+                                }
+                                aria-pressed={isSelected}
+                                data-testid={`mehendi-rsvp-guest-${idx}-attending-${opt}`}
+                                className={`min-h-[42px] rounded-lg border px-3 py-2 text-xs font-semibold transition-colors select-none disabled:cursor-not-allowed ${
+                                  isSelected
+                                    ? activeStyle
+                                    : 'border-[#E6D194] bg-[#FFF9E2]/60 text-[#4C373A] hover:border-[#C89D54]'
+                                } ${fieldsLocked ? '' : 'cursor-pointer'}`}
+                              >
+                                {opt === 'coming' ? 'Coming' : 'Not Coming'}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </fieldset>
+
+                      {/* Conditional Food, Beverage & Alcohol Type (ONLY when this guest is Coming) */}
+                      {guest.attending === 'coming' && (
+                        <div className="space-y-3 pt-2 border-t border-[#EDE0C4]/80">
+                          {/* Food Preference: Veg / Non-Veg */}
+                          <fieldset disabled={fieldsLocked}>
+                            <legend className="block text-[11px] font-semibold text-[#4C373A] mb-1.5">
+                              Food
+                            </legend>
+                            <div className="grid grid-cols-2 gap-2">
+                              {(['veg', 'non_veg'] as const).map((opt) => (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  disabled={fieldsLocked}
+                                  onClick={() => handleGuestFoodChange(idx, opt)}
+                                  aria-pressed={guest.foodPreference === opt}
+                                  data-testid={`mehendi-rsvp-guest-${idx}-food-${opt}`}
+                                  className={`min-h-[40px] rounded-lg border px-3 py-2 text-xs font-medium transition-colors select-none disabled:cursor-not-allowed ${
+                                    guest.foodPreference === opt
+                                      ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
+                                      : 'border-[#E6D194] bg-[#FFF9E2]/60 text-[#4C373A] hover:border-[#C89D54]'
+                                  } ${fieldsLocked ? '' : 'cursor-pointer'}`}
+                                >
+                                  {opt === 'veg' ? 'Veg' : 'Non-Veg'}
+                                </button>
+                              ))}
+                            </div>
+                          </fieldset>
+
+                          {/* Beverage Preference: Alcohol / Non-Alcohol */}
+                          <fieldset disabled={fieldsLocked}>
+                            <legend className="block text-[11px] font-semibold text-[#4C373A] mb-1.5">
+                              Beverage
+                            </legend>
+                            <div className="grid grid-cols-2 gap-2">
+                              {(['alcohol', 'no_alcohol'] as const).map(
+                                (opt) => (
+                                  <button
+                                    key={opt}
+                                    type="button"
+                                    disabled={fieldsLocked}
+                                    onClick={() =>
+                                      handleGuestAlcoholChange(idx, opt)
+                                    }
+                                    aria-pressed={
+                                      guest.alcoholPreference === opt
+                                    }
+                                    data-testid={`mehendi-rsvp-guest-${idx}-alcohol-${opt}`}
+                                    className={`min-h-[40px] rounded-lg border px-3 py-2 text-xs font-medium transition-colors select-none disabled:cursor-not-allowed ${
+                                      guest.alcoholPreference === opt
+                                        ? 'border-[#9E2A2B] bg-[#F9E8AE] text-[#4D0A14]'
+                                        : 'border-[#E6D194] bg-[#FFF9E2]/60 text-[#4C373A] hover:border-[#C89D54]'
+                                    } ${fieldsLocked ? '' : 'cursor-pointer'}`}
+                                  >
+                                    {opt === 'alcohol'
+                                      ? 'Alcohol'
+                                      : 'Non-Alcohol'}
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          </fieldset>
+
+                          {/* Conditional Alcohol Type Dropdown (ONLY when Alcohol selected) */}
+                          {guest.alcoholPreference === 'alcohol' && (
+                            <div>
+                              <label
+                                htmlFor={`mehendi-rsvp-guest-${idx}-alcohol-choice`}
+                                className="block text-[11px] font-semibold text-[#4C373A] mb-1.5"
+                              >
+                                Alcohol Type
+                              </label>
+                              <select
+                                id={`mehendi-rsvp-guest-${idx}-alcohol-choice`}
+                                data-testid={`mehendi-rsvp-guest-${idx}-alcohol-choice`}
+                                disabled={fieldsLocked}
+                                value={guest.alcoholChoice}
+                                onChange={(e) =>
+                                  handleGuestAlcoholChoiceChange(
+                                    idx,
+                                    e.target.value as RsvpAlcoholChoice | ''
+                                  )
+                                }
+                                className="w-full min-h-[40px] rounded-lg border border-[#E6D194] bg-[#FFF9E2]/70 px-3 py-2 text-xs text-[#231618] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 disabled:cursor-not-allowed cursor-pointer"
+                              >
+                                <option value="">Select alcohol type…</option>
+                                {RSVP_ALCOHOL_CHOICES.map((choice) => (
+                                  <option
+                                    key={choice.value}
+                                    value={choice.value}
+                                  >
+                                    {choice.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {guest.attending === 'not_coming' && (
+                        <p className="text-[11px] italic text-[#7A6265]">
+                          Marked as not attending — no meal preferences needed.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-            )}
+            </div>
 
             {displayedErrors.length > 0 && (
               <div

@@ -13,12 +13,14 @@ export type RsvpAlcoholChoice =
   | 'cocktails';
 
 export interface GuestRsvpPreference {
+  attending: RsvpAttendance;
   foodPreference: RsvpFoodPreference | null;
   alcoholPreference: RsvpAlcoholPreference | null;
   alcoholChoice: RsvpAlcoholChoice | null;
 }
 
 export interface GuestRsvpPreferenceDraft {
+  attending: RsvpAttendance | '';
   foodPreference: RsvpFoodPreference | '';
   alcoholPreference: RsvpAlcoholPreference | '';
   alcoholChoice: RsvpAlcoholChoice | '';
@@ -32,7 +34,6 @@ export interface EventRsvpEntry {
 
 export interface MehendiRsvpDraft {
   guestName: string;
-  attending: RsvpAttendance | '';
   headcount: number;
   guests: GuestRsvpPreferenceDraft[];
 }

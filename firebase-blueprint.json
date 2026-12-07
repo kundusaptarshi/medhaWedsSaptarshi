@@ -107,52 +107,57 @@
       "required": ["byEvent", "respondedAt"]
     },
     "GuestRsvpPreference": {
-      "title": "Per-Guest Mehendi/Cocktail Preference",
-      "description": "Individual guest dining and beverage preference row for Mehendi/Cocktail.",
-      "type": "object",
-      "properties": {
-        "foodPreference": {
-          "type": "string",
-          "enum": ["veg", "non_veg"],
-          "description": "Veg or Non-Veg dining preference."
-        },
-        "alcoholPreference": {
-          "type": "string",
-          "enum": ["alcohol", "no_alcohol"],
-          "description": "Alcohol or Non-Alcohol beverage preference."
-        },
-        "alcoholChoice": {
-          "type": "string",
-          "enum": ["beer", "whiskey", "rum", "wine", "vodka", "cocktails"],
-          "description": "Conditional alcohol type selected ONLY when alcoholPreference is 'alcohol' (always null otherwise)."
-        }
-      },
-      "required": ["foodPreference", "alcoholPreference", "alcoholChoice"]
-    },
-    "MehendiRsvpEntry": {
-      "title": "Mehendi/Cocktail Multi-Guest RSVP Response",
-      "description": "Attendance, headcount (1 to 20 when coming; null when not_coming), and per-guest preferences array for Mehendi/Cocktail.",
+      "title": "Per-Guest Mehendi/Cocktail Attendance & Preference",
+      "description": "Individual guest attendance (coming or not_coming) and dining/beverage preference row for Mehendi/Cocktail.",
       "type": "object",
       "properties": {
         "attending": {
           "type": "string",
           "enum": ["coming", "not_coming"],
-          "description": "Whether the guest party is coming or not coming to Mehendi/Cocktail."
+          "description": "Whether this individual guest is coming or not coming to Mehendi/Cocktail."
+        },
+        "foodPreference": {
+          "type": "string",
+          "enum": ["veg", "non_veg"],
+          "description": "Veg or Non-Veg dining preference when attending is 'coming' (always null when 'not_coming')."
+        },
+        "alcoholPreference": {
+          "type": "string",
+          "enum": ["alcohol", "no_alcohol"],
+          "description": "Alcohol or Non-Alcohol beverage preference when attending is 'coming' (always null when 'not_coming')."
+        },
+        "alcoholChoice": {
+          "type": "string",
+          "enum": ["beer", "whiskey", "rum", "wine", "vodka", "cocktails"],
+          "description": "Conditional alcohol type selected ONLY when attending is 'coming' and alcoholPreference is 'alcohol' (always null otherwise)."
+        }
+      },
+      "required": ["attending", "foodPreference", "alcoholPreference", "alcoholChoice"]
+    },
+    "MehendiRsvpEntry": {
+      "title": "Mehendi/Cocktail Multi-Guest RSVP Response",
+      "description": "Derived party attendance, coming headcount (1 to guests.length when at least one guest is coming; null when all guests are not_coming), and per-guest attendance/preferences array for Mehendi/Cocktail.",
+      "type": "object",
+      "properties": {
+        "attending": {
+          "type": "string",
+          "enum": ["coming", "not_coming"],
+          "description": "Derived summary: 'coming' if at least one guest in guests is coming, otherwise 'not_coming'."
         },
         "headcount": {
           "type": "integer",
-          "description": "Number of attending guests (1 to 20) when coming; null when not_coming."
+          "description": "Count of individual guests with attending == 'coming' (1 to 20); null when all guests are 'not_coming'."
         },
         "guests": {
           "type": "array",
-          "description": "Array of GuestRsvpPreference objects matching headcount when coming; empty array when not_coming."
+          "description": "Array (1 to 20 items, or 0 for legacy not_coming docs) of GuestRsvpPreference objects, each with its own attending flag and preferences."
         }
       },
       "required": ["attending", "headcount", "guests"]
     },
     "GenericMehendiRsvpEntry": {
       "title": "Generic Invite Multi-Guest Mehendi/Cocktail RSVP Entry",
-      "description": "Named multi-guest Mehendi/Cocktail RSVP submission stored inside a generic invitation document's rsvps array.",
+      "description": "Named multi-guest Mehendi/Cocktail RSVP submission stored inside a generic invitation document's rsvps array with per-guest Coming/Not Coming status.",
       "type": "object",
       "properties": {
         "id": {
@@ -171,15 +176,15 @@
         "attending": {
           "type": "string",
           "enum": ["coming", "not_coming"],
-          "description": "Whether the guest party is coming or not coming to Mehendi/Cocktail."
+          "description": "Derived summary: 'coming' if at least one guest is coming, otherwise 'not_coming'."
         },
         "headcount": {
           "type": "integer",
-          "description": "Number of attending guests (1 to 20) when coming; null when not_coming."
+          "description": "Count of individual guests with attending == 'coming' (1 to 20); null when all guests are 'not_coming'."
         },
         "guests": {
           "type": "array",
-          "description": "Array of GuestRsvpPreference objects matching headcount when coming; empty array when not_coming."
+          "description": "Array of GuestRsvpPreference objects (1 to 20 items, or 0 for legacy not_coming entries), each with its own attending flag."
         },
         "respondedAtMs": {
           "type": "integer",

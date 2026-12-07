@@ -149,6 +149,7 @@ export const FloatingMusicPlayer = React.forwardRef<
   const [isMuted, setIsMuted] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackTriggered, setPlaybackTriggered] = useState(false);
+  const [showVolumeHint, setShowVolumeHint] = useState(false);
   const mutedRef = useRef(false);
   const playingRef = useRef(false);
   const wasPlayingBeforeHideRef = useRef(false);
@@ -160,6 +161,18 @@ export const FloatingMusicPlayer = React.forwardRef<
   useEffect(() => {
     mutedRef.current = isMuted;
   }, [isMuted]);
+
+  useEffect(() => {
+    if (!visible || isMuted) {
+      setShowVolumeHint(false);
+      return;
+    }
+    setShowVolumeHint(true);
+    const timer = window.setTimeout(() => {
+      setShowVolumeHint(false);
+    }, 5500);
+    return () => window.clearTimeout(timer);
+  }, [visible, isMuted]);
 
   const setPlayingState = React.useCallback((nextPlaying: boolean) => {
     playingRef.current = nextPlaying;
@@ -429,24 +442,52 @@ export const FloatingMusicPlayer = React.forwardRef<
       )}
 
       {visible && (
-        <button
-          type="button"
-          onClick={() => void handleToggleMute()}
-          data-testid="music-toggle-button"
-          data-muted={isMuted ? 'true' : 'false'}
-          aria-label={isMuted ? 'Unmute wedding music' : 'Mute wedding music'}
-          aria-pressed={!isMuted}
-          title={isMuted ? 'Unmute music' : 'Mute music'}
-          className="fixed top-7 right-7 sm:top-[52px] sm:right-[52px] z-[75] group inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#63111D] border-[1.5px] border-[#DFBE7B] text-[#F4D99B] hover:bg-[#4D0A14] hover:border-[#F5DFAA] shadow-[0_8px_22px_rgba(35,6,11,0.36)] hover:scale-105 active:scale-95 transition-transform transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAF5EC] animate-studio-enter"
-        >
-          {!isMuted && isPlaying && (
+        <div className="fixed top-7 right-7 sm:top-[52px] sm:right-[52px] z-[75] flex items-center gap-2.5 animate-studio-enter">
+          <div
+            data-testid="music-volume-hint"
+            aria-hidden={!showVolumeHint}
+            className={`hidden md:inline-flex items-center gap-2 rounded-lg border border-[#DFBE7B]/45 bg-[#3A070E]/90 px-3 py-1.5 text-[#F4D99B] shadow-[0_8px_22px_rgba(35,6,11,0.3)] backdrop-blur-xs pointer-events-none transition-all duration-500 ease-out ${
+              showVolumeHint && !isMuted
+                ? 'opacity-100 translate-x-0'
+                : 'opacity-0 translate-x-2'
+            }`}
+          >
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-full border border-[#DFBE7B]/50 invite-seal-pulse"
-            />
-          )}
-          <GramophoneIcon muted={isMuted} className="w-[20px] h-[20px] sm:w-[22px] sm:h-[22px] relative z-10" />
-        </button>
+              className="inline-flex items-end gap-[2px] h-3"
+            >
+              <span className="w-[2px] h-2 rounded-full bg-[#DFBE7B] animate-soundbar-1" />
+              <span className="w-[2px] h-3 rounded-full bg-[#F3DA99] animate-soundbar-2" />
+              <span className="w-[2px] h-2.5 rounded-full bg-[#DFBE7B] animate-soundbar-3" />
+              <span className="w-[2px] h-1.5 rounded-full bg-[#F3DA99] animate-soundbar-4" />
+            </span>
+            <span className="font-editorial italic text-[13.5px] tracking-[0.02em] text-[#FAF0D7] whitespace-nowrap">
+              Turn up your volume
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowVolumeHint(false);
+              void handleToggleMute();
+            }}
+            data-testid="music-toggle-button"
+            data-muted={isMuted ? 'true' : 'false'}
+            aria-label={isMuted ? 'Unmute wedding music' : 'Mute wedding music'}
+            aria-pressed={!isMuted}
+            title={isMuted ? 'Unmute music' : 'Mute music'}
+            className="relative group inline-flex items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#63111D] border-[1.5px] border-[#DFBE7B] text-[#F4D99B] hover:bg-[#4D0A14] hover:border-[#F5DFAA] shadow-[0_8px_22px_rgba(35,6,11,0.36)] hover:scale-105 active:scale-95 transition-transform transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAF5EC]"
+          >
+            {!isMuted && isPlaying && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-full border border-[#DFBE7B]/50 invite-seal-pulse"
+              />
+            )}
+            <GramophoneIcon muted={isMuted} className="w-[20px] h-[20px] sm:w-[22px] sm:h-[22px] relative z-10" />
+          </button>
+        </div>
       )}
     </>
   );

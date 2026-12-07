@@ -4,6 +4,7 @@ import {
   formatEventAttendanceLabel,
   formatGuestAlcoholChoiceLabel,
   formatGuestAlcoholLabel,
+  formatGuestAttendanceLabel,
   formatGuestFoodLabel,
   formatSideLabel,
 } from './invitationLogic';
@@ -81,7 +82,7 @@ export function downloadFilteredInviteLinksCsv(
 
 /**
  * Builds a UTF-8 BOM-prefixed CSV string for Mehendi/Cocktail RSVP rows,
- * expanding each individual coming guest into its own preference row.
+ * expanding each individual guest into its own row with per-guest Coming / Not Coming status.
  */
 export function buildMehendiRsvpCsv(
   rsvpRows: ReadonlyArray<MehendiRsvpRow>
@@ -95,8 +96,9 @@ export function buildMehendiRsvpCsv(
       row.source === 'generic' ? 'Generic Invite' : 'Personalized Invite';
     const tracking = row.genericNickname ?? '—';
 
-    if (row.entry?.attending === 'coming' && row.entry.guests.length > 0) {
-      const headcountStr = String(row.entry.headcount ?? row.entry.guests.length);
+    if (row.entry && row.entry.guests.length > 0) {
+      const comingCount = row.entry.guests.filter((g) => g.attending === 'coming').length;
+      const headcountStr = String(comingCount);
       row.entry.guests.forEach((guest, idx) => {
         const guestSlot = `Guest ${idx + 1}`;
         const cells = [
@@ -104,7 +106,7 @@ export function buildMehendiRsvpCsv(
           formatSideLabel(row.side),
           inviteType,
           tracking,
-          'Coming',
+          formatGuestAttendanceLabel(guest),
           headcountStr,
           guestSlot,
           formatGuestFoodLabel(guest),

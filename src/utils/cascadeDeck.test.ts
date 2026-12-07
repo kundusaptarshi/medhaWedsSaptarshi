@@ -25,7 +25,7 @@ import {
   SCROLL_ROPE_IDLE_PULL_RATIO,
 } from './cascadeDeck';
 
-test('buildInviteCascadeSections returns 6 canonical chapters with Bride & Groom right before Us Through The Years', () => {
+test('buildInviteCascadeSections returns 6 canonical chapters with Blessings before Countdown', () => {
   const sections = buildInviteCascadeSections(6, true);
 
   assert.deepEqual(
@@ -35,8 +35,8 @@ test('buildInviteCascadeSections returns 6 canonical chapters with Bride & Groom
       'bride-and-groom',
       'us-through-the-years',
       'the-celebrations',
-      'countdown',
       'closing',
+      'countdown',
     ]
   );
 
@@ -51,10 +51,11 @@ test('buildInviteCascadeSections returns 6 canonical chapters with Bride & Groom
 
   assert.equal(sections[0].theme, 'maroon');
   assert.equal(sections[1].theme, 'yellow');
-  assert.equal(sections[4].theme, 'maroon');
-  assert.equal(sections[5].theme, 'yellow');
-  assert.equal(sections[5].label, 'Blessings');
-  assert.ok(!sections[5].label.toLowerCase().includes('rsvp'));
+  assert.equal(sections[4].theme, 'yellow');
+  assert.equal(sections[4].label, 'Blessings');
+  assert.ok(!sections[4].label.toLowerCase().includes('rsvp'));
+  assert.equal(sections[5].theme, 'maroon');
+  assert.equal(sections[5].label, 'Countdown');
 });
 
 test('buildInviteCascadeSections omits celebrations and countdown cleanly when absent', () => {
@@ -228,7 +229,7 @@ test('computeParallaxOffsetPx differentiates background lag vs foreground lift a
   assert.equal(computeParallaxOffsetPx(-5000, vh, 0.8, 60), -60);
 });
 
-test('buildCinemaScenes creates dedicated full-viewport scenes with Bride & Groom before Us Through The Years', () => {
+test('buildCinemaScenes creates dedicated full-viewport scenes with Blessings before Countdown', () => {
   const scenes = buildCinemaScenes(['Mehendi/Cocktail', 'Haldi', 'Wedding'], true);
   assert.deepEqual(
     scenes.map((s) => s.id),
@@ -239,8 +240,8 @@ test('buildCinemaScenes creates dedicated full-viewport scenes with Bride & Groo
       'celebration-0',
       'celebration-1',
       'celebration-2',
-      'countdown',
       'closing',
+      'countdown',
     ]
   );
   assert.equal(scenes[1].chapterId, 'bride-and-groom');
@@ -250,10 +251,11 @@ test('buildCinemaScenes creates dedicated full-viewport scenes with Bride & Groo
   assert.equal(scenes[3].chapterId, 'the-celebrations');
   assert.equal(scenes[3].eventIndex, 0);
   assert.equal(scenes[5].label, 'Wedding');
-  assert.equal(scenes[6].theme, 'maroon');
-  assert.equal(scenes[7].theme, 'yellow');
-  assert.equal(scenes[7].label, 'Blessings');
-  assert.ok(!scenes[7].label.toLowerCase().includes('rsvp'));
+  assert.equal(scenes[6].theme, 'yellow');
+  assert.equal(scenes[6].label, 'Blessings');
+  assert.ok(!scenes[6].label.toLowerCase().includes('rsvp'));
+  assert.equal(scenes[7].theme, 'maroon');
+  assert.equal(scenes[7].label, 'Countdown');
 });
 
 test('computeCinemaSceneTransition dissolves scenes in-place with zero flash and opposing parallax', () => {

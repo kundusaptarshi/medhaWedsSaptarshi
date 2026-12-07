@@ -993,6 +993,137 @@
   animation: modalEnter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Editorial Animated Volume Cue — Acoustic Arcs & Harmonic Gold Soundbars (compositor-only) */
+@keyframes volumeWaveArc1 {
+  0%,
+  100% {
+    opacity: 0.32;
+    transform: translate3d(0, 0, 0) scale(0.94);
+  }
+  45% {
+    opacity: 1;
+    transform: translate3d(0.8px, 0, 0) scale(1.04);
+  }
+}
+
+@keyframes volumeWaveArc2 {
+  0%,
+  18% {
+    opacity: 0.16;
+    transform: translate3d(0, 0, 0) scale(0.9);
+  }
+  58% {
+    opacity: 0.95;
+    transform: translate3d(1.4px, 0, 0) scale(1.08);
+  }
+  100% {
+    opacity: 0.16;
+    transform: translate3d(0, 0, 0) scale(0.9);
+  }
+}
+
+@keyframes soundbarHarmony1 {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+    opacity: 0.65;
+  }
+  40% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  70% {
+    transform: scaleY(0.55);
+    opacity: 0.8;
+  }
+}
+
+@keyframes soundbarHarmony2 {
+  0%,
+  100% {
+    transform: scaleY(0.75);
+    opacity: 0.88;
+  }
+  32% {
+    transform: scaleY(0.32);
+    opacity: 0.62;
+  }
+  68% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes soundbarHarmony3 {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+    opacity: 0.72;
+  }
+  48% {
+    transform: scaleY(0.96);
+    opacity: 1;
+  }
+  80% {
+    transform: scaleY(0.3);
+    opacity: 0.6;
+  }
+}
+
+@keyframes soundbarHarmony4 {
+  0%,
+  100% {
+    transform: scaleY(0.6);
+    opacity: 0.8;
+  }
+  38% {
+    transform: scaleY(0.92);
+    opacity: 1;
+  }
+  74% {
+    transform: scaleY(0.36);
+    opacity: 0.65;
+  }
+}
+
+.animate-volume-wave-1 {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: volumeWaveArc1 2.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-volume-wave-2 {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: volumeWaveArc2 2.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-soundbar-1 {
+  transform-origin: bottom center;
+  animation: soundbarHarmony1 1.45s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-soundbar-2 {
+  transform-origin: bottom center;
+  animation: soundbarHarmony2 1.25s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-soundbar-3 {
+  transform-origin: bottom center;
+  animation: soundbarHarmony3 1.55s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-soundbar-4 {
+  transform-origin: bottom center;
+  animation: soundbarHarmony4 1.35s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 /* Container-aware 9:16 portrait video stage: fills maximum possible height & width
    within available card space while preserving exact 9:16 ratio and zero overflow. */
 .media-slot-9-16 {
