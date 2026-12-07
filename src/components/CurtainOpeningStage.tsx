@@ -257,65 +257,68 @@ export const CurtainOpeningStage: React.FC<CurtainOpeningStageProps> = ({
         >
           Tap the seal to open
         </p>
+      </div>
 
-        {/* Aesthetic Editorial Animated Volume Cue */}
-        <div
-          data-testid="curtain-volume-cue"
-          className={`relative z-20 mt-4 sm:mt-5 flex flex-col items-center transition-all duration-[300ms] ease-out ${
-            layer.sealUnsealing
-              ? 'opacity-0 translate-y-3'
-              : 'opacity-100 translate-y-0'
-          }`}
-        >
+      {/* Aesthetic Editorial Animated Volume Cue — positioned cleanly below & outside the chakra */}
+      <div
+        data-testid="curtain-volume-cue"
+        className={`pointer-events-none absolute inset-x-0 bottom-8 sm:bottom-11 [@media(max-height:760px)]:bottom-6 z-20 flex flex-col items-center px-6 text-center transition-all duration-[300ms] ease-out ${
+          layer.sealUnsealing
+            ? 'opacity-0 translate-y-3'
+            : 'opacity-100 translate-y-0'
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          className="w-20 h-px bg-gradient-to-r from-transparent via-[#DFBE7B]/55 to-transparent mb-2.5 sm:mb-3"
+        />
+        <div className="inline-flex items-center gap-3.5 sm:gap-4 text-[#EAD29F] drop-shadow-[0_2px_10px_rgba(16,1,4,0.92)]">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+            className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 text-[#DFBE7B]"
+          >
+            <path
+              d="M11 5.5L6.6 9H3.5C3.22 9 3 9.22 3 9.5V14.5C3 14.78 3.22 15 3.5 15H6.6L11 18.5C11.33 18.76 11.8 18.53 11.8 18.11V5.89C11.8 5.47 11.33 5.24 11 5.5Z"
+              stroke="currentColor"
+              strokeWidth="1.45"
+              strokeLinejoin="round"
+              fill="currentColor"
+              fillOpacity="0.16"
+            />
+            <path
+              d="M15.2 9.1C16.25 10.05 16.8 11 16.8 12C16.8 13 16.25 13.95 15.2 14.9"
+              stroke="currentColor"
+              strokeWidth="1.45"
+              strokeLinecap="round"
+              className="animate-volume-wave-1"
+            />
+            <path
+              d="M18.1 6.7C19.85 8.15 20.8 10 20.8 12C20.8 14 19.85 15.85 18.1 17.3"
+              stroke="currentColor"
+              strokeWidth="1.45"
+              strokeLinecap="round"
+              className="animate-volume-wave-2"
+            />
+          </svg>
+
+          <span
+            data-testid="curtain-volume-cue-text"
+            className="inline-block font-editorial italic text-[21px] sm:text-[25px] tracking-[0.03em] text-[#F7E4BA] leading-none animate-volume-text-breathe"
+          >
+            Turn up your volume
+          </span>
+
           <span
             aria-hidden="true"
-            className="w-16 h-px bg-gradient-to-r from-transparent via-[#DFBE7B]/55 to-transparent mb-3"
-          />
-          <div className="inline-flex items-center gap-2.5 text-[#EAD29F] drop-shadow-[0_2px_8px_rgba(16,1,4,0.9)]">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-              className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0 text-[#DFBE7B]"
-            >
-              <path
-                d="M11 5.5L6.6 9H3.5C3.22 9 3 9.22 3 9.5V14.5C3 14.78 3.22 15 3.5 15H6.6L11 18.5C11.33 18.76 11.8 18.53 11.8 18.11V5.89C11.8 5.47 11.33 5.24 11 5.5Z"
-                stroke="currentColor"
-                strokeWidth="1.45"
-                strokeLinejoin="round"
-                fill="currentColor"
-                fillOpacity="0.16"
-              />
-              <path
-                d="M15.2 9.1C16.25 10.05 16.8 11 16.8 12C16.8 13 16.25 13.95 15.2 14.9"
-                stroke="currentColor"
-                strokeWidth="1.45"
-                strokeLinecap="round"
-                className="animate-volume-wave-1"
-              />
-              <path
-                d="M18.1 6.7C19.85 8.15 20.8 10 20.8 12C20.8 14 19.85 15.85 18.1 17.3"
-                stroke="currentColor"
-                strokeWidth="1.45"
-                strokeLinecap="round"
-                className="animate-volume-wave-2"
-              />
-            </svg>
-
-            <span className="font-editorial italic text-[16px] sm:text-[18px] tracking-[0.03em] text-[#F5E0B3] leading-none">
-              Turn up your volume
-            </span>
-
-            <span
-              aria-hidden="true"
-              className="inline-flex items-end gap-[2.5px] h-3.5 pb-[1px]"
-            >
-              <span className="w-[2px] h-2.5 rounded-full bg-[#DFBE7B] animate-soundbar-1" />
-              <span className="w-[2px] h-3.5 rounded-full bg-[#F3DA99] animate-soundbar-2" />
-              <span className="w-[2px] h-3 rounded-full bg-[#DFBE7B] animate-soundbar-3" />
-              <span className="w-[2px] h-2 rounded-full bg-[#F3DA99] animate-soundbar-4" />
-            </span>
-          </div>
+            className="inline-flex items-end gap-[3px] h-4 sm:h-[18px] pb-[1px]"
+          >
+            <span className="w-[2.5px] h-3 rounded-full bg-[#DFBE7B] animate-soundbar-1" />
+            <span className="w-[2.5px] h-4 rounded-full bg-[#F3DA99] animate-soundbar-2" />
+            <span className="w-[2.5px] h-3.5 rounded-full bg-[#DFBE7B] animate-soundbar-3" />
+            <span className="w-[2.5px] h-2.5 rounded-full bg-[#F3DA99] animate-soundbar-4" />
+          </span>
         </div>
       </div>
     </div>

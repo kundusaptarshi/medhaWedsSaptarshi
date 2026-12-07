@@ -169,7 +169,6 @@ function StudioDashboard() {
   };
 
   const resetForm = () => {
-    setSide('bride');
     setIsGeneric(false);
     setGenericNickname('');
     setGuestNames(['']);

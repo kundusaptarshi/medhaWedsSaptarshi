@@ -2996,7 +2996,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                             className="inline-flex items-center gap-1.5 rounded-full border border-[#E6D194] bg-[#FFF9E2]/90 px-4 py-1.5 [@media(max-height:700px)]:py-1 sm:px-5 sm:py-1.5 text-[10px] sm:text-[11px] font-semibold tracking-[0.22em] uppercase text-[#6B4A23] hover:border-[#9E2A2B]/45 hover:text-[#4D0A14] transition-colors cursor-pointer"
                           >
                             <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-                            Back to Welcome
+                            Back to the Top
                           </button>
                         </div>
                       )}
@@ -3078,7 +3078,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                 }}
                 className="w-full h-full grid grid-rows-[minmax(0,1fr)_auto] overflow-hidden"
               >
-                <div className="relative min-h-0 overflow-y-auto overflow-x-hidden flex flex-col px-6 md:px-[104px] lg:px-[118px] pt-14 pb-[76px] md:pt-12 md:pb-6 [@media(min-width:768px)_and_(max-height:720px)]:pt-7 [@media(min-width:768px)_and_(max-height:720px)]:pb-4">
+                <div className="relative min-h-0 overflow-y-auto overflow-x-hidden flex flex-col px-5 sm:px-6 md:px-[104px] lg:px-[118px] pt-7 pb-[110px] sm:pt-10 sm:pb-[104px] md:pt-12 md:pb-6 [@media(min-width:768px)_and_(max-height:720px)]:pt-7 [@media(min-width:768px)_and_(max-height:720px)]:pb-4">
                   {/* Delicate antique-gold inset framing above the footer */}
                   <div
                     aria-hidden="true"
@@ -3102,18 +3102,18 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                         durationMs={780}
                         forceVisible={activeSectionId === 'countdown'}
                       >
-                        <p className="text-[11px] font-medium tracking-[0.28em] uppercase text-[#DFBE7B]/85">
+                        <p className="text-[10.5px] sm:text-[11px] font-medium tracking-[0.28em] uppercase text-[#DFBE7B]/85">
                           Counting down to
                         </p>
                         <h2
                           data-testid="countdown-target-title"
-                          className="mt-2 font-editorial text-4xl sm:text-5xl font-medium text-[#FAF5EC]"
+                          className="mt-1.5 sm:mt-2 font-editorial text-3xl sm:text-5xl font-medium text-[#FAF5EC]"
                         >
                           {countdownTargetEvent.title}
                         </h2>
                         <p
                           data-testid="countdown-target-schedule"
-                          className="mt-1.5 text-xs sm:text-sm tracking-[0.16em] uppercase text-[#EAD29F]/85 tabular-nums"
+                          className="mt-1 sm:mt-1.5 text-[11px] sm:text-sm tracking-[0.16em] uppercase text-[#EAD29F]/85 tabular-nums"
                         >
                           {countdownTargetEvent.dateLabel} · {countdownTargetEvent.timeLabel} (IST)
                         </p>
@@ -3124,7 +3124,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                       data-parallax-section="countdown"
                       data-parallax-speed="0.22"
                       data-parallax-max="64"
-                      className="mt-7 sm:mt-8"
+                      className="mt-4 sm:mt-8"
                     >
                       <RevealFromSide
                         from="right"
@@ -3132,7 +3132,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                         durationMs={820}
                         forceVisible={activeSectionId === 'countdown'}
                       >
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 max-w-xl mx-auto">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-6 max-w-xl mx-auto">
                           {[
                             { label: 'Days', value: String(countdown.days) },
                             { label: 'Hours', value: String(countdown.hours).padStart(2, '0') },
@@ -3141,12 +3141,12 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                           ].map((unit) => (
                             <div
                               key={unit.label}
-                              className="rounded-xl border border-[#DFBE7B]/35 bg-[#3A070E]/60 px-4 py-5 shadow-[0_12px_28px_rgba(16,2,5,0.28)]"
+                              className="rounded-xl border border-[#DFBE7B]/35 bg-[#3A070E]/60 px-3 py-3 sm:px-4 sm:py-5 shadow-[0_12px_28px_rgba(16,2,5,0.28)]"
                             >
-                              <p className="font-editorial text-4xl sm:text-5xl font-medium text-[#FAF5EC] tabular-nums leading-none">
+                              <p className="font-editorial text-3xl sm:text-5xl font-medium text-[#FAF5EC] tabular-nums leading-none">
                                 {unit.value}
                               </p>
-                              <p className="mt-2 text-[10px] font-medium tracking-[0.24em] uppercase text-[#DFBE7B]/85">
+                              <p className="mt-1.5 sm:mt-2 text-[9.5px] sm:text-[10px] font-medium tracking-[0.24em] uppercase text-[#DFBE7B]/85">
                                 {unit.label}
                               </p>
                             </div>
@@ -3161,7 +3161,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                         data-parallax-section="countdown"
                         data-parallax-speed="0.14"
                         data-parallax-max="42"
-                        className="mt-7 sm:mt-8"
+                        className="mt-4 sm:mt-8"
                       >
                         <RevealFromSide
                           from="up"
@@ -3169,14 +3169,14 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                           durationMs={780}
                           forceVisible={activeSectionId === 'countdown'}
                         >
-                          <p className="text-[10px] font-medium tracking-[0.26em] uppercase text-[#EAD29F]/75 mb-3">
+                          <p className="text-[10px] font-medium tracking-[0.26em] uppercase text-[#EAD29F]/75 mb-2 sm:mb-3">
                             Choose celebration
                           </p>
                           <div
                             role="group"
                             aria-label="Choose event to count down to"
                             data-testid="countdown-event-selector"
-                            className="flex flex-wrap items-center justify-center gap-2"
+                            className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2"
                           >
                             {eventDetails.map((ev) => {
                               const isSelected = countdownTargetEvent.id === ev.id;
@@ -3187,7 +3187,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                                   onClick={() => setSelectedCountdownEventId(ev.id)}
                                   aria-pressed={isSelected}
                                   data-testid={`countdown-select-${ev.id}`}
-                                  className={`rounded-lg border px-3.5 py-2 text-xs font-medium tracking-wide transition-colors cursor-pointer ${
+                                  className={`rounded-lg border px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs font-medium tracking-wide transition-colors cursor-pointer ${
                                     isSelected
                                       ? 'border-[#DFBE7B] bg-[#DFBE7B] text-[#3A070E] shadow-sm'
                                       : 'border-[#DFBE7B]/40 bg-[#3A070E]/50 text-[#FAF5EC] hover:bg-[#63111D]/80'
@@ -3202,14 +3202,14 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                       </div>
                     )}
 
-                    {/* Back to Welcome action on the final Countdown scene */}
+                    {/* Back to the Top action on the final Countdown scene */}
                     <RevealFromSide
                       from="up"
                       delayMs={300}
                       durationMs={780}
                       forceVisible={activeSectionId === 'countdown'}
                     >
-                      <div className="mt-6 sm:mt-7 flex justify-center">
+                      <div className="mt-4 sm:mt-7 flex justify-center">
                         <button
                           type="button"
                           onClick={() => scrollToSection('hero')}
@@ -3217,7 +3217,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                           className="inline-flex items-center gap-1.5 rounded-full border border-[#DFBE7B]/45 bg-[#3A070E]/75 px-4 py-1.5 sm:px-5 text-[10px] sm:text-[11px] font-semibold tracking-[0.22em] uppercase text-[#EAD29F] hover:border-[#DFBE7B] hover:bg-[#5E101B]/85 hover:text-[#FAF5EC] transition-colors cursor-pointer"
                         >
                           <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-                          Back to Welcome
+                          Back to the Top
                         </button>
                       </div>
                     </RevealFromSide>
