@@ -2988,7 +2988,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
                       </div>
 
                       {!hasCountdownScene && (
-                        <div className="mt-3 sm:mt-3.5 [@media(max-height:830px)]:sm:mt-2.5 [@media(max-height:700px)]:mt-1.5 flex justify-center">
+                        <div className="mt-4 sm:mt-4.5 [@media(max-height:830px)]:sm:mt-2.5 [@media(max-height:700px)]:mt-1.5 flex justify-center">
                           <button
                             type="button"
                             onClick={() => scrollToSection('hero')}
