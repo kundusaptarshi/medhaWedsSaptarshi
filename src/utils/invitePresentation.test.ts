@@ -92,12 +92,23 @@ test('getAllWeddingEventDetails resolves all 6 events in 2027 with Bride Haldi a
     assert.equal(genericEvents[idx].combinedSides, undefined);
   }
 
-  // Event 1: Mehendi & Cocktail (Location TBD, disabled directions, Women & Men dress code)
+  // Event 1: Mehendi & Cocktail (Five Mad Men (5MM), Salt Lake, Kolkata, desktop & mobile Maps URLs, Women & Men dress code)
   const mehendi = brideEvents[0];
-  assert.equal(mehendi.venueName, 'TBD');
-  assert.equal(mehendi.directionsUrl, null);
-  assert.equal(mehendi.mobileDirectionsUrl, null);
-  assert.equal(mehendi.directionsDisabled, true);
+  assert.equal(mehendi.venueName, 'Five Mad Men (5MM)');
+  assert.equal(mehendi.venueAddress, 'Salt Lake, Kolkata');
+  assert.equal(
+    formatEventLocationLine(mehendi),
+    'Five Mad Men (5MM), Salt Lake, Kolkata'
+  );
+  assert.equal(
+    mehendi.directionsUrl,
+    'https://www.google.com/maps/search/?api=1&query=Five+Mad+Men+Salt+Lake+Kolkata'
+  );
+  assert.equal(
+    mehendi.mobileDirectionsUrl,
+    'https://maps.app.goo.gl/18mfnhsTM9TLddyT6'
+  );
+  assert.equal(mehendi.directionsDisabled, false);
   assert.equal(mehendi.videoSrc, '/videos/Mehendi_Cocktail.mp4');
   assert.deepEqual(
     mehendi.dressCodeBreakdown?.map((d) => d.label),
@@ -372,20 +383,38 @@ test('detectMobileDevice and getEventDirectionsState serve maps.app.goo.gl on ph
   const [mehendi, aiburobhat, haldi, wedding, boubhat, reception] =
     getAllWeddingEventDetails('bride');
 
-  assert.deepEqual(getEventDirectionsState(mehendi, false), {
-    disabled: true,
-    href: null,
-    label: 'Location TBD',
-    tooltip: 'Location TBD',
-  });
-  assert.deepEqual(getEventDirectionsState(mehendi, true), {
-    disabled: true,
-    href: null,
-    label: 'Location TBD',
-    tooltip: 'Location TBD',
-  });
+  // Fallback for any TBD event remains visibly disabled
+  assert.deepEqual(
+    getEventDirectionsState(
+      { directionsUrl: null, mobileDirectionsUrl: null, directionsDisabled: true },
+      false
+    ),
+    {
+      disabled: true,
+      href: null,
+      label: 'Location TBD',
+      tooltip: 'Location TBD',
+    }
+  );
+  assert.deepEqual(
+    getEventDirectionsState(
+      { directionsUrl: null, mobileDirectionsUrl: null, directionsDisabled: true },
+      true
+    ),
+    {
+      disabled: true,
+      href: null,
+      label: 'Location TBD',
+      tooltip: 'Location TBD',
+    }
+  );
 
-  // Desktop mode -> restored Google Maps search query URLs for all venues
+  // Desktop mode -> standard Google Maps search query URLs for all 6 venues
+  assert.deepEqual(getEventDirectionsState(mehendi, false), {
+    disabled: false,
+    href: 'https://www.google.com/maps/search/?api=1&query=Five+Mad+Men+Salt+Lake+Kolkata',
+    label: 'Get Directions',
+  });
   assert.equal(
     getEventDirectionsState(aiburobhat, false).href,
     'https://www.google.com/maps/search/?api=1&query=Utpal%E2%80%99s+House%2C+32%2F18%2F8%2F1%2C+Neogipara%2C+Ariadaha%2C+Baranagar%2C+West+Bengal+700036'
@@ -407,7 +436,12 @@ test('detectMobileDevice and getEventDirectionsState serve maps.app.goo.gl on ph
     'https://www.google.com/maps/search/?api=1&query=HRS+Bhawan+Barrackpore+Kolkata'
   );
 
-  // Mobile mode -> exact saved maps.app.goo.gl pins
+  // Mobile mode -> exact saved maps.app.goo.gl pins for all 6 venues
+  assert.deepEqual(getEventDirectionsState(mehendi, true), {
+    disabled: false,
+    href: 'https://maps.app.goo.gl/18mfnhsTM9TLddyT6',
+    label: 'Get Directions',
+  });
   assert.equal(
     getEventDirectionsState(aiburobhat, true).href,
     'https://maps.app.goo.gl/c3vwytokt9i6m9Pp8'

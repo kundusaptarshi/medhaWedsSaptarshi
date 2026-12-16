@@ -115,6 +115,14 @@ const HRS_BHAWAN_VENUE = {
   mobileDirectionsUrl: 'https://maps.app.goo.gl/NrtzLgRoq7QMoTqm8',
 };
 
+const FIVE_MAD_MEN_VENUE = {
+  venueName: 'Five Mad Men (5MM)',
+  venueAddress: 'Salt Lake, Kolkata',
+  directionsUrl:
+    'https://www.google.com/maps/search/?api=1&query=Five+Mad+Men+Salt+Lake+Kolkata',
+  mobileDirectionsUrl: 'https://maps.app.goo.gl/18mfnhsTM9TLddyT6',
+};
+
 const WEDDING_EVENT_CONFIGS: Record<string, WeddingEventBaseConfig> = {
   'mehendi-cocktail': {
     id: 'mehendi-cocktail',
@@ -142,11 +150,8 @@ const WEDDING_EVENT_CONFIGS: Record<string, WeddingEventBaseConfig> = {
       },
     ],
     shared: {
-      venueName: 'TBD',
-      venueAddress: '',
-      directionsUrl: null,
-      mobileDirectionsUrl: null,
-      directionsDisabled: true,
+      ...FIVE_MAD_MEN_VENUE,
+      directionsDisabled: false,
       videoSrc: '/videos/Mehendi_Cocktail.mp4',
     },
   },

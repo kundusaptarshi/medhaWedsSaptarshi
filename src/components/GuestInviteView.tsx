@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -120,6 +121,10 @@ const BRIDE_PARENTAGE = (
 interface GuestInviteViewProps {
   slug: string;
   searchOverride?: string;
+  /** Optional already-loaded Studio record so in-window previews open instantaneously. */
+  previewInvitation?: InvitationRecord | null;
+  /** Provided ONLY when previewing inside Studio — never rendered on guest invite links. */
+  onBackToStudio?: () => void;
 }
 
 /**
@@ -134,7 +139,14 @@ interface GuestInviteViewProps {
 export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
   slug,
   searchOverride,
+  previewInvitation,
+  onBackToStudio,
 }) => {
+  const previewInvitationRef = useRef<InvitationRecord | null>(
+    previewInvitation ?? null
+  );
+  previewInvitationRef.current = previewInvitation ?? null;
+
   const normalizedSlug = slug.toLowerCase();
   const isLegacyGenericRoute = normalizedSlug === 'generic';
   const isReferencePreview =
@@ -412,6 +424,31 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
       };
     }
 
+    const initialStudioInvitation = previewInvitationRef.current;
+    if (
+      initialStudioInvitation &&
+      initialStudioInvitation.slug.toLowerCase() === normalizedSlug
+    ) {
+      const effectiveMode = resolveInviteSideMode({
+        search: resolvedSearch,
+        invitationSide: initialStudioInvitation.side,
+      });
+      eventVideoCache.preload(
+        collectInviteVideoUrls(
+          resolveEventDetails(initialStudioInvitation.eventIds, effectiveMode)
+        ),
+        { concurrency: 3 }
+      );
+      setActiveSide(effectiveMode);
+      setInvitation(initialStudioInvitation);
+      setInvitedEventIds(initialStudioInvitation.eventIds);
+      document.title = INVITATION_PAGE_TITLE;
+      markReadyAfterSealLogo();
+      return () => {
+        active = false;
+      };
+    }
+
     setStatus('loading');
     Promise.all([
       fetchPublicInvitationWithEvents(slug),
@@ -447,7 +484,21 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     return () => {
       active = false;
     };
-  }, [slug, isLegacyGenericRoute, isReferencePreview, resolvedSearch, autostart]);
+  }, [slug, normalizedSlug, isLegacyGenericRoute, isReferencePreview, resolvedSearch, autostart]);
+
+  // Keep live Firestore updates from Studio synced while previewing without resetting curtain/scene
+  useEffect(() => {
+    if (!previewInvitation) return;
+    if (previewInvitation.slug.toLowerCase() !== normalizedSlug) return;
+    setInvitation(previewInvitation);
+    setInvitedEventIds(previewInvitation.eventIds);
+    setActiveSide(
+      resolveInviteSideMode({
+        search: resolvedSearch,
+        invitationSide: previewInvitation.side,
+      })
+    );
+  }, [previewInvitation, normalizedSlug, resolvedSearch]);
 
   useEffect(() => {
     return () => {
@@ -578,6 +629,12 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     };
 
     const onCurtainKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLElement &&
+        e.target.closest('[data-testid="back-to-studio-button"]')
+      ) {
+        return;
+      }
       if (shouldOpenCurtainOnKeyDown(e.key, curtainPhaseRef.current)) {
         e.preventDefault();
         handleOpenSeal();
@@ -1207,9 +1264,23 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     }
   };
 
+  const backToStudioButton = onBackToStudio ? (
+    <button
+      type="button"
+      onClick={onBackToStudio}
+      data-testid="back-to-studio-button"
+      aria-label="Back to Invitation Studio"
+      className="fixed top-7 left-7 sm:top-[52px] sm:left-[52px] z-[80] inline-flex items-center gap-1.5 rounded-full border border-[#DFBE7B]/65 bg-[#3A070E]/92 px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs font-semibold tracking-wide text-[#FAF5EC] shadow-[0_8px_24px_rgba(24,3,7,0.42)] backdrop-blur-xs hover:bg-[#570D19] hover:border-[#F5DFAA] active:scale-95 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBE7B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#4D0A14]"
+    >
+      <ArrowLeft className="w-3.5 h-3.5 text-[#DFBE7B]" aria-hidden="true" />
+      <span>Back to Studio</span>
+    </button>
+  ) : null;
+
   if (status === 'loading') {
     return (
       <div className="min-h-screen bg-[#4D0A14] flex items-center justify-center p-6">
+        {backToStudioButton}
         <div className="text-center space-y-4">
           <div className="w-9 h-9 mx-auto rounded-full border-2 border-[#DFBE7B]/30 border-t-[#DFBE7B] animate-spin" />
           <p className="font-editorial text-2xl text-[#FAF5EC]">
@@ -1222,9 +1293,12 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
 
   if (status === 'not-found' || status === 'error' || !invitation) {
     return (
-      <InvalidInviteScreen
-        reason={status === 'error' ? 'error' : 'not-found'}
-      />
+      <>
+        {backToStudioButton}
+        <InvalidInviteScreen
+          reason={status === 'error' ? 'error' : 'not-found'}
+        />
+      </>
     );
   }
 
@@ -1264,6 +1338,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
       data-total-scenes={cinemaScenes.length}
       className="fixed inset-0 overflow-hidden bg-[#4D0A14] text-[#231618]"
     >
+      {backToStudioButton}
 
       {/* Whisper-Thin Top Antique-Gold Journey Hairline */}
       {sealRemoved && cinemaScenes.length > 1 && (

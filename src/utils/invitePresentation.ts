@@ -402,7 +402,7 @@ export interface EventDirectionsState {
 
 /**
  * Resolves the Directions button state for a celebration event:
- * - Events with Location TBD (such as Mehendi & Cocktail) are visibly disabled with no href.
+ * - Events with Location TBD are visibly disabled with no href.
  * - Active events open the exact `maps.app.goo.gl` pin on mobile devices and the
  *   standard desktop Google Maps URL on desktop browsers.
  */

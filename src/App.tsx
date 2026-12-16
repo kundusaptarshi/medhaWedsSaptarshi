@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, ClipboardCheck, ExternalLink } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, ClipboardCheck, Eye } from 'lucide-react';
 import { AlpanaMandala } from './components/AlpanaOrnaments';
 import { CheckRsvpModal } from './components/CheckRsvpModal';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
@@ -75,6 +75,10 @@ function StudioDashboard() {
   const [eventFilterId, setEventFilterId] = useState('all');
   const [sideFilter, setSideFilter] = useState<'all' | GuestSide>('all');
 
+  // In-window Invitation Preview State (preserves Studio state & warm RAM video cache)
+  const [previewSlug, setPreviewSlug] = useState<string | null>(null);
+  const savedScrollYRef = useRef<number>(0);
+
   // Edit Dialog, Check RSVP Modal, Delete Confirmation & Toast
   const [editTarget, setEditTarget] = useState<InvitationRecord | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -83,6 +87,23 @@ function StudioDashboard() {
   const [deleting, setDeleting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [runtimeError, setRuntimeError] = useState<Error | null>(null);
+
+  const handleOpenPreview = useCallback((slug: string) => {
+    if (typeof window !== 'undefined') {
+      savedScrollYRef.current = window.scrollY;
+    }
+    setPreviewSlug(slug);
+  }, []);
+
+  const handleClosePreview = useCallback(() => {
+    setPreviewSlug(null);
+    if (typeof window !== 'undefined') {
+      const targetY = savedScrollYRef.current;
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: targetY, behavior: 'instant' as ScrollBehavior });
+      });
+    }
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -140,6 +161,16 @@ function StudioDashboard() {
       newlyGeneratedInvitation
     );
   }, [invitations, newlyGeneratedInvitation]);
+
+  const activePreviewInvitation = useMemo(() => {
+    if (!previewSlug || previewSlug === 'reference') return null;
+    return (
+      invitations.find((i) => i.slug === previewSlug) ??
+      (newlyGeneratedInvitation?.slug === previewSlug
+        ? newlyGeneratedInvitation
+        : null)
+    );
+  }, [invitations, newlyGeneratedInvitation, previewSlug]);
 
   // Form Handlers
   const handleGuestNameChange = (index: number, value: string) => {
@@ -347,6 +378,18 @@ function StudioDashboard() {
     }
   };
 
+  if (previewSlug) {
+    return (
+      <GuestInviteView
+        key={previewSlug}
+        slug={previewSlug}
+        searchOverride=""
+        previewInvitation={activePreviewInvitation}
+        onBackToStudio={handleClosePreview}
+      />
+    );
+  }
+
   return (
     <div
       data-testid="studio-dashboard"
@@ -388,16 +431,15 @@ function StudioDashboard() {
           </div>
 
           <div className="shrink-0 flex flex-wrap items-center gap-2.5">
-            <a
-              href="/invite/reference"
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="open-full-invite-link"
-              className="inline-flex items-center gap-2 rounded-xl border border-[#DFBE7B]/50 bg-[#3A070E]/60 px-4 py-2.5 text-sm font-medium text-[#FAF5EC] hover:bg-[#63111D] transition-colors whitespace-nowrap"
+            <button
+              type="button"
+              onClick={() => handleOpenPreview('reference')}
+              data-testid="preview-full-invite-button"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#DFBE7B]/50 bg-[#3A070E]/60 px-4 py-2.5 text-sm font-medium text-[#FAF5EC] hover:bg-[#63111D] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <ExternalLink className="w-4 h-4 text-[#DFBE7B]" aria-hidden="true" />
-              Open Full Invite
-            </a>
+              <Eye className="w-4 h-4 text-[#DFBE7B]" aria-hidden="true" />
+              Preview Full Invite
+            </button>
             <button
               type="button"
               onClick={() => setCheckRsvpOpen(true)}
@@ -445,6 +487,7 @@ function StudioDashboard() {
               <FeaturedReadyCard
                 invitation={featuredInvitation}
                 events={WEDDING_EVENTS}
+                onPreview={(inv) => handleOpenPreview(inv.slug)}
                 onNotify={showToast}
               />
             )}
@@ -462,6 +505,7 @@ function StudioDashboard() {
               onSearchChange={setSearchQuery}
               onEventFilterChange={setEventFilterId}
               onSideFilterChange={setSideFilter}
+              onPreview={(inv) => handleOpenPreview(inv.slug)}
               onEdit={handleStartEdit}
               onRequestDelete={(inv) => setDeleteTarget(inv)}
               onNotify={showToast}

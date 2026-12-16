@@ -4,7 +4,7 @@ import {
   Copy,
   Download,
   Edit3,
-  ExternalLink,
+  Eye,
   FileSpreadsheet,
   Printer,
   Search,
@@ -40,6 +40,7 @@ interface InvitationCardItemProps {
   events: WeddingEvent[];
   isSelected: boolean;
   isEditing: boolean;
+  onPreview: (inv: InvitationRecord) => void;
   onEdit: (inv: InvitationRecord) => void;
   onRequestDelete: (inv: InvitationRecord) => void;
   onOpenQrModal: (inv: InvitationRecord) => void;
@@ -51,6 +52,7 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
   events,
   isSelected,
   isEditing,
+  onPreview,
   onEdit,
   onRequestDelete,
   onOpenQrModal,
@@ -205,17 +207,16 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
               Share on WhatsApp
             </a>
 
-            <a
-              href={displayPath}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid={`open-invitation-${invitation.slug}`}
-              aria-label={`Open invitation for ${studioLabel}`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6D194] bg-[#FFF9E2] px-2.5 py-1.5 text-xs font-medium text-[#231618] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] hover:text-[#7F1924] transition-colors whitespace-nowrap"
+            <button
+              type="button"
+              onClick={() => onPreview(invitation)}
+              data-testid={`preview-invitation-${invitation.slug}`}
+              aria-label={`Preview invitation for ${studioLabel}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6D194] bg-[#FFF9E2] px-2.5 py-1.5 text-xs font-medium text-[#231618] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] hover:text-[#7F1924] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <ExternalLink className="w-3.5 h-3.5 text-[#7F1924]" aria-hidden="true" />
-              Open invitation
-            </a>
+              <Eye className="w-3.5 h-3.5 text-[#7F1924]" aria-hidden="true" />
+              Preview
+            </button>
 
             <button
               type="button"
@@ -294,6 +295,7 @@ interface InvitationListPanelProps {
   onSearchChange: (val: string) => void;
   onEventFilterChange: (val: string) => void;
   onSideFilterChange: (val: 'all' | GuestSide) => void;
+  onPreview: (inv: InvitationRecord) => void;
   onEdit: (inv: InvitationRecord) => void;
   onRequestDelete: (inv: InvitationRecord) => void;
   onNotify?: (message: string) => void;
@@ -312,6 +314,7 @@ export const InvitationListPanel: React.FC<InvitationListPanelProps> = ({
   onSearchChange,
   onEventFilterChange,
   onSideFilterChange,
+  onPreview,
   onEdit,
   onRequestDelete,
   onNotify,
@@ -488,6 +491,7 @@ export const InvitationListPanel: React.FC<InvitationListPanelProps> = ({
               events={events}
               isSelected={selectedSlug === inv.slug}
               isEditing={editingSlug === inv.slug}
+              onPreview={onPreview}
               onEdit={onEdit}
               onRequestDelete={onRequestDelete}
               onOpenQrModal={(selected) => setQrModalTarget(selected)}
