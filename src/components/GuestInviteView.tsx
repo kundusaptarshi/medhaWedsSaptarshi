@@ -3326,6 +3326,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
             1,
             normalizeGuestNames(invitation.guestNames).length
           )}
+          configuredMaxHeadcount={invitation.eventHeadcounts?.[MEHENDI_EVENT_ID]}
           invitedGuestNames={normalizeGuestNames(invitation.guestNames)}
           addressedName={addressedName}
           eventTitle={mehendiEventDetail.title}

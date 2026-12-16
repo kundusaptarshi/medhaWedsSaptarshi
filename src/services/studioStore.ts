@@ -37,7 +37,9 @@ import {
   normalizeGuestNames,
   normalizeMehendiRsvpEntry,
   normalizeRsvpByEvent,
+  parseStoredEventHeadcounts,
   resolveInvitedEvents,
+  sanitizeEventHeadcounts,
 } from '../utils/invitationLogic';
 
 const STUDIO_AUTHOR_ID = 'studio-host';
@@ -107,6 +109,10 @@ function mapDocToInvitation(
       })
     : [];
 
+  const eventHeadcounts = isGeneric
+    ? undefined
+    : parseStoredEventHeadcounts(data.eventHeadcounts);
+
   return {
     slug,
     isGeneric,
@@ -116,6 +122,7 @@ function mapDocToInvitation(
     withFamily,
     displayGuestName: isGeneric && nickname ? nickname : rawDisplayGuestName,
     eventIds,
+    ...(eventHeadcounts ? { eventHeadcounts } : {}),
     rsvp: parseFirestoreRsvp(data.rsvp),
     rsvps: mergedGenericRsvps,
     genericRsvps: isGeneric ? normalizeGenericRsvps(data.genericRsvps) : [],
@@ -157,7 +164,8 @@ export async function createInvitation(
   rawGuestNames: string[],
   withFamily: boolean,
   selectedEventIds: string[],
-  existingSlugs: string[]
+  existingSlugs: string[],
+  rawEventHeadcounts?: Record<string, number | string | null | undefined>
 ): Promise<InvitationRecord> {
   const guestNames = normalizeGuestNames(rawGuestNames)
     .slice(0, BLUEPRINT_LIMITS.GUEST_NAMES_MAX_ITEMS)
@@ -171,6 +179,12 @@ export async function createInvitation(
     0,
     BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS
   );
+  const eventHeadcounts = sanitizeEventHeadcounts(rawEventHeadcounts, {
+    isGeneric: false,
+    guestNames,
+    withFamily,
+    selectedEventIds: eventIds,
+  });
 
   const used = new Set(existingSlugs);
   let slug = generateUniqueSlug(guestNames, used, withFamily);
@@ -185,7 +199,7 @@ export async function createInvitation(
 
   const path = `invitations/${slug}`;
   try {
-    await setDoc(doc(db, 'invitations', slug), {
+    const payload: Record<string, unknown> = {
       slug,
       side,
       guestNames,
@@ -196,7 +210,11 @@ export async function createInvitation(
       createdBy: STUDIO_AUTHOR_ID,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (eventHeadcounts) {
+      payload.eventHeadcounts = eventHeadcounts;
+    }
+    await setDoc(doc(db, 'invitations', slug), payload);
     const now = Date.now();
     return {
       slug,
@@ -206,6 +224,7 @@ export async function createInvitation(
       withFamily,
       displayGuestName,
       eventIds,
+      ...(eventHeadcounts ? { eventHeadcounts } : {}),
       rsvp: null,
       rsvps: [],
       genericRsvps: [],
@@ -297,7 +316,8 @@ export async function updateInvitation(
   side: GuestSide,
   rawGuestNames: string[],
   withFamily: boolean,
-  selectedEventIds: string[]
+  selectedEventIds: string[],
+  rawEventHeadcounts?: Record<string, number | string | null | undefined>
 ): Promise<void> {
   const guestNames = normalizeGuestNames(rawGuestNames)
     .slice(0, BLUEPRINT_LIMITS.GUEST_NAMES_MAX_ITEMS)
@@ -311,6 +331,12 @@ export async function updateInvitation(
     0,
     BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS
   );
+  const eventHeadcounts = sanitizeEventHeadcounts(rawEventHeadcounts, {
+    isGeneric: false,
+    guestNames,
+    withFamily,
+    selectedEventIds: eventIds,
+  });
 
   const path = `invitations/${slug}`;
   try {
@@ -320,6 +346,7 @@ export async function updateInvitation(
       withFamily,
       displayGuestName,
       eventIds,
+      eventHeadcounts: eventHeadcounts ?? null,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

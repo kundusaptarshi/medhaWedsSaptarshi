@@ -51,7 +51,7 @@ test('getAllWeddingEventDetails resolves all 6 events in 2027 with Bride Haldi a
   assert.deepEqual(
     brideEvents.map((ev) => `${ev.dateLabel} | ${ev.timeLabel}`),
     [
-      '07/02/2027 | 6:00 PM onwards',
+      '07/02/2027 | 4:30 PM onwards',
       '10/02/2027 | 11:00 AM onwards',
       '11/02/2027 | 11:00 AM onwards',
       '11/02/2027 | 6:30 PM onwards',
@@ -92,10 +92,12 @@ test('getAllWeddingEventDetails resolves all 6 events in 2027 with Bride Haldi a
     assert.equal(genericEvents[idx].combinedSides, undefined);
   }
 
-  // Event 1: Mehendi & Cocktail (Five Mad Men (5MM), Salt Lake, Kolkata, desktop & mobile Maps URLs, Women & Men dress code)
+  // Event 1: Mehendi & Cocktail (Five Mad Men (5MM), Salt Lake, Kolkata, 4:30 PM onwards, smart covered-feet dress code, and Timings schedule)
   const mehendi = brideEvents[0];
   assert.equal(mehendi.venueName, 'Five Mad Men (5MM)');
   assert.equal(mehendi.venueAddress, 'Salt Lake, Kolkata');
+  assert.equal(mehendi.timeLabel, '4:30 PM onwards');
+  assert.equal(mehendi.startIso, '2027-02-07T16:30:00+05:30');
   assert.equal(
     formatEventLocationLine(mehendi),
     'Five Mad Men (5MM), Salt Lake, Kolkata'
@@ -110,10 +112,14 @@ test('getAllWeddingEventDetails resolves all 6 events in 2027 with Bride Haldi a
   );
   assert.equal(mehendi.directionsDisabled, false);
   assert.equal(mehendi.videoSrc, '/videos/Mehendi_Cocktail.mp4');
-  assert.deepEqual(
-    mehendi.dressCodeBreakdown?.map((d) => d.label),
-    ['Women', 'Men']
-  );
+  assert.equal(mehendi.dressCodeBreakdown, undefined);
+  assert.match(mehendi.dressCode, /covered footwear/i);
+  assert.deepEqual(mehendi.timings, [
+    { time: '4:30 PM onwards', activity: 'Mehendi celebrations begin.' },
+    { time: '7:00 PM – 9:00 PM', activity: 'Alcohol and starters will be served.' },
+    { time: '9:00 PM – 10:30 PM', activity: 'Dinner will be served.' },
+    { time: 'Until 11:00 PM', activity: 'The party continues!' },
+  ]);
 
   // Event 2: Aiburobhat (Bhattacharya Family House vs Sudhantar + strict single-person copy)
   const brideAiburo = brideEvents[1];

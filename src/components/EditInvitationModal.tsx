@@ -1,19 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Plus, Save, X } from 'lucide-react';
 import { formatFirestoreUserMessage } from '../firebase';
 import type { GuestSide, InvitationRecord, WeddingEvent } from '../types';
 import {
   BLUEPRINT_LIMITS,
   buildBrandedDisplayPath,
+  clampStudioEventHeadcount,
   formatGenericNickname,
   formatGuestDisplayName,
   GENERIC_NICKNAME_PREFIX,
+  getConfigurableSelectedEventIds,
   getGenericTrackingLabel,
   normalizeGuestNames,
+  parseHeadcountInteger,
+  resolveStudioEventHeadcountBounds,
   stripGenericNicknamePrefix,
   validateGenericInvitationDraft,
   validateInvitationDraft,
 } from '../utils/invitationLogic';
+import { EventHeadcountConfigPanel } from './EventHeadcountConfigPanel';
 
 interface EditInvitationModalProps {
   invitation: InvitationRecord | null;
@@ -26,7 +31,8 @@ interface EditInvitationModalProps {
     guestNames: string[],
     withFamily: boolean,
     eventIds: string[],
-    genericNickname?: string
+    genericNickname?: string,
+    eventHeadcounts?: Record<string, string>
   ) => Promise<void>;
 }
 
@@ -42,10 +48,18 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
   const [genericNickname, setGenericNickname] = useState('');
   const [withFamily, setWithFamily] = useState(false);
   const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
+  const [eventHeadcounts, setEventHeadcounts] = useState<Record<string, string>>(
+    {}
+  );
+  const [hydratedSlug, setHydratedSlug] = useState<string | null>(null);
+  const touchedHeadcountEventsRef = useRef<Record<string, boolean>>({});
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
 
   useEffect(() => {
-    if (!invitation) return;
+    if (!invitation) {
+      setHydratedSlug(null);
+      return;
+    }
     setSide(invitation.side);
     if (invitation.isGeneric) {
       setGenericNickname(
@@ -53,18 +67,74 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
       );
       setGuestNames(['']);
       setWithFamily(false);
+      touchedHeadcountEventsRef.current = {};
+      setEventHeadcounts({});
     } else {
       setGenericNickname('');
-      setGuestNames(
+      const initialNames =
         invitation.guestNames.length > 0
           ? [...invitation.guestNames]
-          : [invitation.displayGuestName]
-      );
+          : [invitation.displayGuestName];
+      setGuestNames(initialNames);
       setWithFamily(invitation.withFamily);
+
+      const hydratedHeadcounts: Record<string, string> = {};
+      const hydratedTouched: Record<string, boolean> = {};
+      if (invitation.eventHeadcounts) {
+        for (const [evId, limit] of Object.entries(invitation.eventHeadcounts)) {
+          hydratedHeadcounts[evId] = String(limit);
+          hydratedTouched[evId] = true;
+        }
+      }
+      touchedHeadcountEventsRef.current = hydratedTouched;
+      setEventHeadcounts(hydratedHeadcounts);
     }
     setSelectedEventIds([...invitation.eventIds]);
     setValidationErrors([]);
+    setHydratedSlug(invitation.slug);
   }, [invitation]);
+
+  const isGeneric = Boolean(invitation?.isGeneric);
+
+  useEffect(() => {
+    if (!invitation || isGeneric || hydratedSlug !== invitation.slug) return;
+    const bounds = resolveStudioEventHeadcountBounds({ guestNames, withFamily });
+    if (!bounds.enabled) {
+      touchedHeadcountEventsRef.current = {};
+      return;
+    }
+    const configurableIds = getConfigurableSelectedEventIds(selectedEventIds);
+    const activeSet = new Set(configurableIds);
+    for (const key of Object.keys(touchedHeadcountEventsRef.current)) {
+      if (!activeSet.has(key)) {
+        delete touchedHeadcountEventsRef.current[key];
+      }
+    }
+    if (configurableIds.length === 0) return;
+
+    setEventHeadcounts((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const eventId of configurableIds) {
+        const isTouched = Boolean(touchedHeadcountEventsRef.current[eventId]);
+        const currentRaw = prev[eventId];
+        if (!isTouched || currentRaw === undefined) {
+          const target = String(bounds.defaultValue);
+          if (currentRaw !== target) {
+            next[eventId] = target;
+            changed = true;
+          }
+        } else if (bounds.max !== null) {
+          const parsed = parseHeadcountInteger(currentRaw);
+          if (parsed !== null && parsed > bounds.max) {
+            next[eventId] = String(bounds.max);
+            changed = true;
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [invitation, hydratedSlug, isGeneric, guestNames, withFamily, selectedEventIds]);
 
   useEffect(() => {
     if (!invitation) return;
@@ -79,7 +149,6 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
 
   if (!invitation) return null;
 
-  const isGeneric = Boolean(invitation.isGeneric);
   const allSelected =
     events.length > 0 && events.every((ev) => selectedEventIds.includes(ev.id));
   const formattedPreview = !isGeneric
@@ -116,6 +185,41 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
   const handleToggleSelectAll = () => {
     setSelectedEventIds(allSelected ? [] : events.map((ev) => ev.id));
     if (validationErrors.length > 0) setValidationErrors([]);
+  };
+
+  const handleEventHeadcountChange = (eventId: string, nextValue: string) => {
+    touchedHeadcountEventsRef.current[eventId] = true;
+    setEventHeadcounts((prev) => ({ ...prev, [eventId]: nextValue }));
+    if (validationErrors.length > 0) setValidationErrors([]);
+  };
+
+  const handleStepEventHeadcount = (eventId: string, delta: number) => {
+    const bounds = resolveStudioEventHeadcountBounds({ guestNames, withFamily });
+    if (!bounds.enabled) return;
+    touchedHeadcountEventsRef.current[eventId] = true;
+    setEventHeadcounts((prev) => {
+      const current = parseHeadcountInteger(prev[eventId]) ?? bounds.defaultValue;
+      const next = clampStudioEventHeadcount(
+        current + delta,
+        bounds,
+        bounds.defaultValue
+      );
+      return { ...prev, [eventId]: String(next) };
+    });
+    if (validationErrors.length > 0) setValidationErrors([]);
+  };
+
+  const handleBlurEventHeadcount = (eventId: string) => {
+    const bounds = resolveStudioEventHeadcountBounds({ guestNames, withFamily });
+    if (!bounds.enabled) return;
+    setEventHeadcounts((prev) => {
+      const clamped = clampStudioEventHeadcount(
+        prev[eventId],
+        bounds,
+        bounds.defaultValue
+      );
+      return { ...prev, [eventId]: String(clamped) };
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -156,7 +260,8 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
       side,
       guestNames,
       withFamily,
-      selectedEventIds
+      selectedEventIds,
+      eventHeadcounts
     );
     if (!validation.valid) {
       setValidationErrors(validation.errors);
@@ -167,7 +272,15 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
     const cleanNames = normalizeGuestNames(guestNames);
 
     try {
-      await onSave(invitation.slug, side, cleanNames, withFamily, validEventIds);
+      await onSave(
+        invitation.slug,
+        side,
+        cleanNames,
+        withFamily,
+        validEventIds,
+        undefined,
+        eventHeadcounts
+      );
     } catch (err) {
       setValidationErrors([
         formatFirestoreUserMessage(err, 'Unable to save invitation changes.'),
@@ -403,6 +516,19 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
                 {allSelected ? 'Clear selection' : 'Select all'}
               </button>
             </div>
+
+            <EventHeadcountConfigPanel
+              isGeneric={isGeneric}
+              guestNames={guestNames}
+              withFamily={withFamily}
+              selectedEventIds={selectedEventIds}
+              events={events}
+              eventHeadcounts={eventHeadcounts}
+              idPrefix="edit"
+              onChangeHeadcount={handleEventHeadcountChange}
+              onStepHeadcount={handleStepEventHeadcount}
+              onBlurHeadcount={handleBlurEventHeadcount}
+            />
           </div>
 
           {/* Validation Feedback */}

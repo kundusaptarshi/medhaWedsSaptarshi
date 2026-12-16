@@ -29,12 +29,16 @@ import type {
   InvitationRecord,
 } from './types';
 import {
+  clampStudioEventHeadcount,
   filterAndSortInvitations,
   formatGenericNicknameDisplay,
   formatGuestDisplayName,
   getCanonicalStudioTargetUrl,
+  getConfigurableSelectedEventIds,
   normalizeGuestNames,
+  parseHeadcountInteger,
   resolveAppRoute,
+  resolveStudioEventHeadcountBounds,
   STUDIO_DISPLAY_PATH,
   STUDIO_PATH,
   validateGenericInvitationDraft,
@@ -64,6 +68,10 @@ function StudioDashboard() {
   const [guestNames, setGuestNames] = useState<string[]>(['']);
   const [withFamily, setWithFamily] = useState(false);
   const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
+  const [eventHeadcounts, setEventHeadcounts] = useState<Record<string, string>>(
+    {}
+  );
+  const touchedHeadcountEventsRef = useRef<Record<string, boolean>>({});
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -199,12 +207,89 @@ function StudioDashboard() {
     if (validationErrors.length > 0) setValidationErrors([]);
   };
 
+  useEffect(() => {
+    if (isGeneric) return;
+    const bounds = resolveStudioEventHeadcountBounds({ guestNames, withFamily });
+    if (!bounds.enabled) {
+      touchedHeadcountEventsRef.current = {};
+      return;
+    }
+    const configurableIds = getConfigurableSelectedEventIds(selectedEventIds);
+    const activeSet = new Set(configurableIds);
+    for (const key of Object.keys(touchedHeadcountEventsRef.current)) {
+      if (!activeSet.has(key)) {
+        delete touchedHeadcountEventsRef.current[key];
+      }
+    }
+    if (configurableIds.length === 0) return;
+
+    setEventHeadcounts((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const eventId of configurableIds) {
+        const isTouched = Boolean(touchedHeadcountEventsRef.current[eventId]);
+        const currentRaw = prev[eventId];
+        if (!isTouched || currentRaw === undefined) {
+          const target = String(bounds.defaultValue);
+          if (currentRaw !== target) {
+            next[eventId] = target;
+            changed = true;
+          }
+        } else if (bounds.max !== null) {
+          const parsed = parseHeadcountInteger(currentRaw);
+          if (parsed !== null && parsed > bounds.max) {
+            next[eventId] = String(bounds.max);
+            changed = true;
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [isGeneric, guestNames, withFamily, selectedEventIds]);
+
+  const handleEventHeadcountChange = (eventId: string, nextValue: string) => {
+    touchedHeadcountEventsRef.current[eventId] = true;
+    setEventHeadcounts((prev) => ({ ...prev, [eventId]: nextValue }));
+    if (validationErrors.length > 0) setValidationErrors([]);
+  };
+
+  const handleStepEventHeadcount = (eventId: string, delta: number) => {
+    const bounds = resolveStudioEventHeadcountBounds({ guestNames, withFamily });
+    if (!bounds.enabled) return;
+    touchedHeadcountEventsRef.current[eventId] = true;
+    setEventHeadcounts((prev) => {
+      const current = parseHeadcountInteger(prev[eventId]) ?? bounds.defaultValue;
+      const next = clampStudioEventHeadcount(
+        current + delta,
+        bounds,
+        bounds.defaultValue
+      );
+      return { ...prev, [eventId]: String(next) };
+    });
+    if (validationErrors.length > 0) setValidationErrors([]);
+  };
+
+  const handleBlurEventHeadcount = (eventId: string) => {
+    const bounds = resolveStudioEventHeadcountBounds({ guestNames, withFamily });
+    if (!bounds.enabled) return;
+    setEventHeadcounts((prev) => {
+      const clamped = clampStudioEventHeadcount(
+        prev[eventId],
+        bounds,
+        bounds.defaultValue
+      );
+      return { ...prev, [eventId]: String(clamped) };
+    });
+  };
+
   const resetForm = () => {
     setIsGeneric(false);
     setGenericNickname('');
     setGuestNames(['']);
     setWithFamily(false);
     setSelectedEventIds([]);
+    setEventHeadcounts({});
+    touchedHeadcountEventsRef.current = {};
     setValidationErrors([]);
   };
 
@@ -262,7 +347,8 @@ function StudioDashboard() {
       side,
       guestNames,
       withFamily,
-      selectedEventIds
+      selectedEventIds,
+      eventHeadcounts
     );
     if (!validation.valid) {
       setValidationErrors(validation.errors);
@@ -283,7 +369,8 @@ function StudioDashboard() {
         cleanNames,
         withFamily,
         validEventIds,
-        invitations.map((i) => i.slug)
+        invitations.map((i) => i.slug),
+        eventHeadcounts
       );
       setNewlyGeneratedInvitation(created);
       showToast(`Invitation generated for ${displayGuestName}`);
@@ -307,7 +394,8 @@ function StudioDashboard() {
     cleanNames: string[],
     nextWithFamily: boolean,
     validEventIds: string[],
-    nextGenericNickname?: string
+    nextGenericNickname?: string,
+    nextEventHeadcounts?: Record<string, string>
   ) => {
     setSavingEdit(true);
     try {
@@ -327,7 +415,8 @@ function StudioDashboard() {
           nextSide,
           cleanNames,
           nextWithFamily,
-          validEventIds
+          validEventIds,
+          nextEventHeadcounts
         );
         const displayGuestName = formatGuestDisplayName(cleanNames, nextWithFamily);
         setEditTarget(null);
@@ -465,6 +554,7 @@ function StudioDashboard() {
               guestNames={guestNames}
               withFamily={withFamily}
               selectedEventIds={selectedEventIds}
+              eventHeadcounts={eventHeadcounts}
               events={WEDDING_EVENTS}
               validationErrors={validationErrors}
               isSubmitting={isSubmitting}
@@ -477,6 +567,9 @@ function StudioDashboard() {
               onWithFamilyChange={setWithFamily}
               onToggleEvent={handleToggleEvent}
               onToggleSelectAll={handleToggleSelectAll}
+              onEventHeadcountChange={handleEventHeadcountChange}
+              onStepEventHeadcount={handleStepEventHeadcount}
+              onBlurEventHeadcount={handleBlurEventHeadcount}
               onSubmit={handleFormSubmit}
             />
           </div>

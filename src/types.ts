@@ -2,28 +2,16 @@ export type GuestSide = 'bride' | 'groom';
 export type InviteSideMode = GuestSide | 'generic';
 
 export type RsvpAttendance = 'coming' | 'not_coming';
-export type RsvpFoodPreference = 'veg' | 'non_veg';
-export type RsvpAlcoholPreference = 'alcohol' | 'no_alcohol';
-export type RsvpAlcoholChoice =
-  | 'beer'
-  | 'whiskey'
-  | 'rum'
-  | 'wine'
-  | 'vodka'
-  | 'cocktails';
+export type RsvpMehendiPreference = 'wearing_mehendi' | 'not_wearing_mehendi';
 
 export interface GuestRsvpPreference {
   attending: RsvpAttendance;
-  foodPreference: RsvpFoodPreference | null;
-  alcoholPreference: RsvpAlcoholPreference | null;
-  alcoholChoice: RsvpAlcoholChoice | null;
+  mehendiPreference: RsvpMehendiPreference | null;
 }
 
 export interface GuestRsvpPreferenceDraft {
   attending: RsvpAttendance | '';
-  foodPreference: RsvpFoodPreference | '';
-  alcoholPreference: RsvpAlcoholPreference | '';
-  alcoholChoice: RsvpAlcoholChoice | '';
+  mehendiPreference: RsvpMehendiPreference | '';
 }
 
 export interface EventRsvpEntry {
@@ -68,6 +56,8 @@ export interface InvitationRecord {
   withFamily: boolean;
   displayGuestName: string;
   eventIds: string[];
+  /** Optional per-event maximum RSVP headcount configured in Studio (e.g. { 'mehendi-cocktail': 2 }). */
+  eventHeadcounts?: Record<string, number>;
   rsvp: InvitationRsvp | null;
   /** Multi-guest RSVP array stored directly on persistent generic invitations. */
   rsvps?: GenericMehendiRsvpEntry[];
@@ -88,6 +78,8 @@ export interface MehendiRsvpRow {
   guestName: string;
   withFamily: boolean;
   fixedGuestCount: number;
+  /** Optional Studio-configured maximum RSVP headcount for Mehendi/Cocktail. */
+  configuredMaxHeadcount?: number;
   guestLabels: string[];
   entry: EventRsvpEntry | null;
   respondedAtMs: number;

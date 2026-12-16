@@ -6,6 +6,11 @@ export interface DressCodeBreakdownItem {
   details: string;
 }
 
+export interface EventTimingItem {
+  time: string;
+  activity: string;
+}
+
 export interface SideSpecificEventData {
   side: GuestSide;
   sideLabel: string;
@@ -41,8 +46,10 @@ export interface WeddingEventDetail {
   /** True when the event location is TBD and the directions control must be disabled. */
   directionsDisabled: boolean;
   dressCode: string;
-  /** Optional structured dress code breakdown (e.g. Women / Men for Mehendi & Cocktail). */
+  /** Optional structured dress code breakdown. */
   dressCodeBreakdown?: DressCodeBreakdownItem[];
+  /** Optional structured event timings schedule displayed after Dress Code. */
+  timings?: EventTimingItem[];
   /** Portrait looping video URL for the event's vertical media frame. */
   videoSrc?: string;
   /** True for events whose location, directions link, and video depend on Bride's vs Groom's side. */
@@ -69,6 +76,7 @@ interface WeddingEventBaseConfig {
   durationHours: number;
   dressCode: string;
   dressCodeBreakdown?: DressCodeBreakdownItem[];
+  timings?: EventTimingItem[];
   shared?: {
     venueName: string;
     venueAddress: string;
@@ -133,20 +141,27 @@ const WEDDING_EVENT_CONFIGS: Record<string, WeddingEventBaseConfig> = {
     description:
       'From delicate alpona-inspired henna to clinking glasses and adda—this is where tradition meets the party. Come get your hands painted, bring your best dance moves, and help us kick off the biye celebrations in style!',
     dateLabel: '07/02/2027',
-    timeLabel: '6:00 PM onwards',
-    startIso: '2027-02-07T18:00:00+05:30',
-    durationHours: 4,
+    timeLabel: '4:30 PM onwards',
+    startIso: '2027-02-07T16:30:00+05:30',
+    durationHours: 6.5,
     dressCode:
-      'Women: Indo-western outfits, party-wear sarees, lehengas, or festive salwar suits. Men: Blazers, smart-casuals, semi-formals, or casual kurtas.',
-    dressCodeBreakdown: [
+      'We kindly request smart, presentable attire paired with covered footwear—similar to what you would wear for an evening out at a pub. Feel free to dress up in smart-casuals, semi-formals, or festive Indo-western wear with closed-toe shoes so you are comfortable and venue-ready for the celebration.',
+    timings: [
       {
-        label: 'Women',
-        details:
-          'Indo-western outfits, party-wear sarees, lehengas, or festive salwar suits.',
+        time: '4:30 PM onwards',
+        activity: 'Mehendi celebrations begin.',
       },
       {
-        label: 'Men',
-        details: 'Blazers, smart-casuals, semi-formals, or casual kurtas.',
+        time: '7:00 PM – 9:00 PM',
+        activity: 'Alcohol and starters will be served.',
+      },
+      {
+        time: '9:00 PM – 10:30 PM',
+        activity: 'Dinner will be served.',
+      },
+      {
+        time: 'Until 11:00 PM',
+        activity: 'The party continues!',
       },
     ],
     shared: {
@@ -307,6 +322,7 @@ function materializeEventDetail(
         directionsDisabled: false,
         dressCode: config.dressCode,
         dressCodeBreakdown: config.dressCodeBreakdown,
+        timings: config.timings,
         videoSrc: brideData.videoSrc,
         sideSpecific,
         resolvedSide: 'generic',
@@ -336,6 +352,7 @@ function materializeEventDetail(
       directionsDisabled: false,
       dressCode: config.dressCode,
       dressCodeBreakdown: config.dressCodeBreakdown,
+      timings: config.timings,
       videoSrc: sideData.videoSrc,
       sideSpecific,
       resolvedSide: sideMode,
@@ -361,6 +378,7 @@ function materializeEventDetail(
     directionsDisabled: Boolean(shared.directionsDisabled || !shared.directionsUrl),
     dressCode: config.dressCode,
     dressCodeBreakdown: config.dressCodeBreakdown,
+    timings: config.timings,
     videoSrc: shared.videoSrc,
     sideSpecific,
     resolvedSide: sideMode,

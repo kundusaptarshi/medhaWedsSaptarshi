@@ -77,7 +77,7 @@ test('buildFilteredInviteLinksCsv handles empty filtered results cleanly', () =>
   assert.equal(csv, `${UTF8_BOM}Guest Name,Invite Link\r\n`);
 });
 
-test('buildMehendiRsvpCsv exports expanded per-guest Mehendi/Cocktail rows with per-guest Coming/Not Coming, Tracking Nickname, and Alcohol Type', () => {
+test('buildMehendiRsvpCsv exports expanded per-guest Mehendi/Cocktail rows with Attendance, Tracking Nickname, and Mehendi preference', () => {
   const csv = buildMehendiRsvpCsv([
     {
       rowKey: '51928374::gr_1',
@@ -92,19 +92,19 @@ test('buildMehendiRsvpCsv exports expanded per-guest Mehendi/Cocktail rows with 
       guestLabels: [],
       entry: {
         attending: 'coming',
-        headcount: 1,
+        headcount: 2,
         guests: [
           {
             attending: 'coming',
-            foodPreference: 'non_veg',
-            alcoholPreference: 'alcohol',
-            alcoholChoice: 'cocktails',
+            mehendiPreference: 'wearing_mehendi',
+          },
+          {
+            attending: 'coming',
+            mehendiPreference: null, // Legacy coming guest without Mehendi preference
           },
           {
             attending: 'not_coming',
-            foodPreference: null,
-            alcoholPreference: null,
-            alcoholChoice: null,
+            mehendiPreference: null,
           },
         ],
       },
@@ -134,10 +134,11 @@ test('buildMehendiRsvpCsv exports expanded per-guest Mehendi/Cocktail rows with 
   assert.equal(
     csv.slice(1),
     [
-      'Guest Name,Side,Invite Type,Tracking Nickname,Attendance,Headcount,Guest Row,Food Preference,Beverage Preference,Alcohol Type',
-      'Riya Ghosh,Bride Side,Generic Invite,TMP_Friends,Coming,1,Guest 1,Non-Veg,Alcohol,Cocktails',
-      'Riya Ghosh,Bride Side,Generic Invite,TMP_Friends,Not Coming,1,Guest 2,—,—,—',
-      '"Sen, Sourav",Groom Side,Personalized Invite,—,Not Coming,0,—,—,—,—',
+      'Guest Name,Side,Invite Type,Tracking Nickname,Attendance,Headcount,Guest Row,Mehendi',
+      'Riya Ghosh,Bride Side,Generic Invite,TMP_Friends,Coming,2,Guest 1,Wearing Mehendi',
+      'Riya Ghosh,Bride Side,Generic Invite,TMP_Friends,Coming,2,Guest 2,Not specified',
+      'Riya Ghosh,Bride Side,Generic Invite,TMP_Friends,Not Coming,2,Guest 3,—',
+      '"Sen, Sourav",Groom Side,Personalized Invite,—,Not Coming,0,—,—',
       '',
     ].join('\r\n')
   );

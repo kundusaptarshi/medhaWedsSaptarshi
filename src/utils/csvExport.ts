@@ -2,10 +2,8 @@ import type { InvitationRecord, MehendiRsvpRow } from '../types';
 import {
   buildInvitationUrl,
   formatEventAttendanceLabel,
-  formatGuestAlcoholChoiceLabel,
-  formatGuestAlcoholLabel,
   formatGuestAttendanceLabel,
-  formatGuestFoodLabel,
+  formatGuestMehendiLabel,
   formatSideLabel,
 } from './invitationLogic';
 import { downloadBlob } from './zipBuilder';
@@ -88,7 +86,7 @@ export function buildMehendiRsvpCsv(
   rsvpRows: ReadonlyArray<MehendiRsvpRow>
 ): string {
   const lines: string[] = [
-    'Guest Name,Side,Invite Type,Tracking Nickname,Attendance,Headcount,Guest Row,Food Preference,Beverage Preference,Alcohol Type',
+    'Guest Name,Side,Invite Type,Tracking Nickname,Attendance,Headcount,Guest Row,Mehendi',
   ];
 
   for (const row of rsvpRows) {
@@ -109,9 +107,7 @@ export function buildMehendiRsvpCsv(
           formatGuestAttendanceLabel(guest),
           headcountStr,
           guestSlot,
-          formatGuestFoodLabel(guest),
-          formatGuestAlcoholLabel(guest),
-          formatGuestAlcoholChoiceLabel(guest),
+          formatGuestMehendiLabel(guest),
         ];
         lines.push(cells.map((cell) => escapeCsvCell(cell)).join(','));
       });
@@ -123,8 +119,6 @@ export function buildMehendiRsvpCsv(
         tracking,
         formatEventAttendanceLabel(row.entry),
         '0',
-        '—',
-        '—',
         '—',
         '—',
       ];

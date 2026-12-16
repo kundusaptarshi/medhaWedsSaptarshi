@@ -31,7 +31,16 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isValidAlcoholChoice(choice) {
+    function isValidMehendiPreference(pref) {
+      return pref == null || (
+        pref is string &&
+        pref.size() >= 1 &&
+        pref.size() <= 30 &&
+        pref in ['wearing_mehendi', 'not_wearing_mehendi']
+      );
+    }
+
+    function isValidLegacyAlcoholChoice(choice) {
       return choice == null || (
         choice is string &&
         choice.size() >= 1 &&
@@ -40,43 +49,57 @@ service cloud.firestore {
       );
     }
 
-    // --- Per-Guest Attendance & Preference Validation (new 4-key schema) ---
+    // --- Event-Specific Headcount Configuration Validation ---
+    function isValidEventHeadcountValue(val, withFamily, guestNamesSize) {
+      return val is int &&
+        val >= 1 &&
+        (withFamily == true || val <= guestNamesSize);
+    }
+
+    function isValidEventHeadcounts(data) {
+      return !('eventHeadcounts' in data) ||
+        data.eventHeadcounts == null || (
+          (!('isGeneric' in data) || data.isGeneric == false) &&
+          (data.withFamily == true || data.guestNames.size() > 1) &&
+          data.eventHeadcounts is map &&
+          data.eventHeadcounts.keys().hasOnly(['mehendi-cocktail', 'mehendi', 'cocktail']) &&
+          (!('mehendi-cocktail' in data.eventHeadcounts) ||
+            isValidEventHeadcountValue(data.eventHeadcounts['mehendi-cocktail'], data.withFamily, data.guestNames.size())) &&
+          (!('mehendi' in data.eventHeadcounts) ||
+            isValidEventHeadcountValue(data.eventHeadcounts['mehendi'], data.withFamily, data.guestNames.size())) &&
+          (!('cocktail' in data.eventHeadcounts) ||
+            isValidEventHeadcountValue(data.eventHeadcounts['cocktail'], data.withFamily, data.guestNames.size()))
+        );
+    }
+
+    // --- Per-Guest Attendance & Mehendi Preference Validation (new 2-key schema) ---
     function isValidGuestPreference(guest) {
       return guest is map &&
-        guest.size() == 4 &&
-        guest.keys().hasOnly(['attending', 'foodPreference', 'alcoholPreference', 'alcoholChoice']) &&
+        guest.size() == 2 &&
+        guest.keys().hasOnly(['attending', 'mehendiPreference']) &&
         (
           (
             guest.attending == 'coming' &&
-            (guest.foodPreference == null || guest.foodPreference in ['veg', 'non_veg']) &&
-            (guest.alcoholPreference == null || guest.alcoholPreference in ['alcohol', 'no_alcohol']) &&
-            (
-              (guest.alcoholPreference == 'alcohol' && isValidAlcoholChoice(guest.alcoholChoice)) ||
-              (guest.alcoholPreference != 'alcohol' && guest.alcoholChoice == null)
-            )
+            isValidMehendiPreference(guest.mehendiPreference)
           ) || (
             guest.attending == 'not_coming' &&
-            guest.foodPreference == null &&
-            guest.alcoholPreference == null &&
-            guest.alcoholChoice == null
+            guest.mehendiPreference == null
           )
         );
     }
 
     function isValidNotComingGuestPreference(guest) {
       return guest is map &&
-        guest.size() == 4 &&
-        guest.keys().hasOnly(['attending', 'foodPreference', 'alcoholPreference', 'alcoholChoice']) &&
+        guest.size() == 2 &&
+        guest.keys().hasOnly(['attending', 'mehendiPreference']) &&
         guest.attending == 'not_coming' &&
-        guest.foodPreference == null &&
-        guest.alcoholPreference == null &&
-        guest.alcoholChoice == null;
+        guest.mehendiPreference == null;
     }
 
     function isValidGuestPreferenceList(guests, comingHeadcount) {
       return guests is list &&
         guests.size() >= 1 &&
-        guests.size() <= 20 &&
+        guests.size() <= 500 &&
         comingHeadcount is int &&
         comingHeadcount >= 1 &&
         comingHeadcount <= guests.size() &&
@@ -87,7 +110,7 @@ service cloud.firestore {
     function isValidNotComingGuestList(guests) {
       return guests is list &&
         guests.size() >= 0 &&
-        guests.size() <= 20 &&
+        guests.size() <= 500 &&
         (
           guests.size() == 0 || (
             isValidNotComingGuestPreference(guests[0]) &&
@@ -127,7 +150,78 @@ service cloud.firestore {
       );
     }
 
+    function respectsConfiguredMehendiHeadcount(rsvp) {
+      return rsvp == null ||
+        !('eventHeadcounts' in existing()) ||
+        existing().eventHeadcounts == null ||
+        !('mehendi-cocktail' in existing().eventHeadcounts) ||
+        rsvp.byEvent['mehendi-cocktail'].guests.size() <= existing().eventHeadcounts['mehendi-cocktail'];
+    }
+
     // --- Legacy-Compatible RSVP Validation (preserves host editing & arrayUnion on older docs without relaxing new writes) ---
+    function isValidLegacyFourKeyGuestPreference(guest) {
+      return guest is map &&
+        guest.size() == 4 &&
+        guest.keys().hasOnly(['attending', 'foodPreference', 'alcoholPreference', 'alcoholChoice']) &&
+        (
+          (
+            guest.attending == 'coming' &&
+            (guest.foodPreference == null || guest.foodPreference in ['veg', 'non_veg']) &&
+            (guest.alcoholPreference == null || guest.alcoholPreference in ['alcohol', 'no_alcohol']) &&
+            (
+              (guest.alcoholPreference == 'alcohol' && isValidLegacyAlcoholChoice(guest.alcoholChoice)) ||
+              (guest.alcoholPreference != 'alcohol' && guest.alcoholChoice == null)
+            )
+          ) || (
+            guest.attending == 'not_coming' &&
+            guest.foodPreference == null &&
+            guest.alcoholPreference == null &&
+            guest.alcoholChoice == null
+          )
+        );
+    }
+
+    function isValidLegacyFourKeyNotComingGuestPreference(guest) {
+      return guest is map &&
+        guest.size() == 4 &&
+        guest.keys().hasOnly(['attending', 'foodPreference', 'alcoholPreference', 'alcoholChoice']) &&
+        guest.attending == 'not_coming' &&
+        guest.foodPreference == null &&
+        guest.alcoholPreference == null &&
+        guest.alcoholChoice == null;
+    }
+
+    function isValidLegacyFourKeyMehendiEntry(entry) {
+      return entry is map &&
+        entry.size() == 3 &&
+        entry.keys().hasOnly(['attending', 'headcount', 'guests']) &&
+        (
+          (
+            entry.attending == 'coming' &&
+            entry.guests is list &&
+            entry.guests.size() >= 1 &&
+            entry.guests.size() <= 500 &&
+            entry.headcount is int &&
+            entry.headcount >= 1 &&
+            entry.headcount <= entry.guests.size() &&
+            isValidLegacyFourKeyGuestPreference(entry.guests[0]) &&
+            (entry.guests.size() == 1 || isValidLegacyFourKeyGuestPreference(entry.guests[entry.guests.size() - 1]))
+          ) || (
+            entry.attending == 'not_coming' &&
+            entry.headcount == null &&
+            entry.guests is list &&
+            entry.guests.size() >= 0 &&
+            entry.guests.size() <= 500 &&
+            (
+              entry.guests.size() == 0 || (
+                isValidLegacyFourKeyNotComingGuestPreference(entry.guests[0]) &&
+                (entry.guests.size() == 1 || isValidLegacyFourKeyNotComingGuestPreference(entry.guests[entry.guests.size() - 1]))
+              )
+            )
+          )
+        );
+    }
+
     function isValidLegacyGuestPreference(guest) {
       return guest is map &&
         guest.size() == 3 &&
@@ -135,7 +229,7 @@ service cloud.firestore {
         (guest.foodPreference == null || guest.foodPreference in ['veg', 'non_veg']) &&
         (guest.alcoholPreference == null || guest.alcoholPreference in ['alcohol', 'no_alcohol']) &&
         (
-          (guest.alcoholPreference == 'alcohol' && isValidAlcoholChoice(guest.alcoholChoice)) ||
+          (guest.alcoholPreference == 'alcohol' && isValidLegacyAlcoholChoice(guest.alcoholChoice)) ||
           (guest.alcoholPreference != 'alcohol' && guest.alcoholChoice == null)
         );
     }
@@ -164,7 +258,7 @@ service cloud.firestore {
             (entry.foodPreference == null || entry.foodPreference in ['veg', 'non_veg']) &&
             (entry.alcoholPreference == null || entry.alcoholPreference in ['alcohol', 'no_alcohol']) &&
             (
-              (entry.alcoholPreference == 'alcohol' && isValidAlcoholChoice(entry.alcoholChoice)) ||
+              (entry.alcoholPreference == 'alcohol' && isValidLegacyAlcoholChoice(entry.alcoholChoice)) ||
               (entry.alcoholPreference != 'alcohol' && entry.alcoholChoice == null)
             )
           ) || (
@@ -208,6 +302,7 @@ service cloud.firestore {
         ]) &&
         (!('mehendi-cocktail' in rsvp.byEvent) ||
           isValidMehendiRsvpEntry(rsvp.byEvent['mehendi-cocktail']) ||
+          isValidLegacyFourKeyMehendiEntry(rsvp.byEvent['mehendi-cocktail']) ||
           isValidLegacyMultiGuestMehendiEntry(rsvp.byEvent['mehendi-cocktail']) ||
           isValidLegacySingleGuestMehendiEntry(rsvp.byEvent['mehendi-cocktail']) ||
           isValidLegacyEventRsvpEntry(rsvp.byEvent['mehendi-cocktail'], true)) &&
@@ -241,6 +336,45 @@ service cloud.firestore {
             entry.attending == 'not_coming' &&
             entry.headcount == null &&
             isValidNotComingGuestList(entry.guests)
+          )
+        );
+    }
+
+    function isValidLegacyFourKeyGenericRsvpEntry(entry) {
+      return entry is map &&
+        entry.size() == 6 &&
+        entry.keys().hasOnly([
+          'id', 'guestName', 'attending', 'headcount', 'guests', 'respondedAtMs'
+        ]) &&
+        entry.id is string && isValidId(entry.id) &&
+        entry.guestName is string &&
+        entry.guestName.size() >= 1 &&
+        entry.guestName.size() <= 120 &&
+        entry.respondedAtMs is number &&
+        entry.respondedAtMs > 0 &&
+        (
+          (
+            entry.attending == 'coming' &&
+            entry.guests is list &&
+            entry.guests.size() >= 1 &&
+            entry.guests.size() <= 500 &&
+            entry.headcount is int &&
+            entry.headcount >= 1 &&
+            entry.headcount <= entry.guests.size() &&
+            isValidLegacyFourKeyGuestPreference(entry.guests[0]) &&
+            (entry.guests.size() == 1 || isValidLegacyFourKeyGuestPreference(entry.guests[entry.guests.size() - 1]))
+          ) || (
+            entry.attending == 'not_coming' &&
+            entry.headcount == null &&
+            entry.guests is list &&
+            entry.guests.size() >= 0 &&
+            entry.guests.size() <= 500 &&
+            (
+              entry.guests.size() == 0 || (
+                isValidLegacyFourKeyNotComingGuestPreference(entry.guests[0]) &&
+                (entry.guests.size() == 1 || isValidLegacyFourKeyNotComingGuestPreference(entry.guests[entry.guests.size() - 1]))
+              )
+            )
           )
         );
     }
@@ -301,8 +435,8 @@ service cloud.firestore {
         entries.size() <= 200 &&
         (
           entries.size() == 0 || (
-            (isValidGenericRsvpEntry(entries[0]) || isValidLegacyMultiGuestGenericRsvpEntry(entries[0]) || isValidLegacyGenericRsvpEntry(entries[0])) &&
-            (entries.size() == 1 || isValidGenericRsvpEntry(entries[entries.size() - 1]) || isValidLegacyMultiGuestGenericRsvpEntry(entries[entries.size() - 1]) || isValidLegacyGenericRsvpEntry(entries[entries.size() - 1]))
+            (isValidGenericRsvpEntry(entries[0]) || isValidLegacyFourKeyGenericRsvpEntry(entries[0]) || isValidLegacyMultiGuestGenericRsvpEntry(entries[0]) || isValidLegacyGenericRsvpEntry(entries[0])) &&
+            (entries.size() == 1 || isValidGenericRsvpEntry(entries[entries.size() - 1]) || isValidLegacyFourKeyGenericRsvpEntry(entries[entries.size() - 1]) || isValidLegacyMultiGuestGenericRsvpEntry(entries[entries.size() - 1]) || isValidLegacyGenericRsvpEntry(entries[entries.size() - 1]))
           )
         );
     }
@@ -330,7 +464,7 @@ service cloud.firestore {
             incoming().rsvps.size() == 1 &&
             isValidGenericRsvpEntry(incoming().rsvps[0])
           ) || (
-            // Append subsequent named submission (guest form via arrayUnion; preserves existing legacy index 0 while enforcing strict 4-key schema on new last element)
+            // Append subsequent named submission (guest form via arrayUnion; preserves existing legacy index 0 while enforcing strict 2-key schema on new last element)
             'rsvps' in existing() &&
             existing().rsvps is list &&
             existing().rsvps.size() >= 1 &&
@@ -338,7 +472,7 @@ service cloud.firestore {
             incoming().rsvps[0] == existing().rsvps[0] &&
             isValidGenericRsvpEntry(incoming().rsvps[incoming().rsvps.size() - 1])
           ) || (
-            // Studio host edits, migrates legacy entries, or removes an entry in Check RSVP (all entries normalized to strict 4-key schema)
+            // Studio host edits, migrates legacy entries, or removes an entry in Check RSVP (all entries normalized to strict 2-key schema)
             isValidGenericRsvpList(incoming().rsvps)
           )
         );
@@ -352,7 +486,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'slug', 'side', 'guestNames', 'withFamily', 'displayGuestName',
-          'eventIds', 'createdBy', 'createdAt', 'updatedAt',
+          'eventIds', 'eventHeadcounts', 'createdBy', 'createdAt', 'updatedAt',
           'rsvp', 'isGeneric', 'nickname', 'rsvps', 'genericRsvps'
         ]) &&
         data.slug is string && data.slug == slug && isValidSlug(data.slug) &&
@@ -368,6 +502,7 @@ service cloud.firestore {
         data.eventIds.size() >= 1 && data.eventIds.size() <= 20 &&
         data.eventIds[0] is string &&
         data.eventIds[0].size() >= 1 && data.eventIds[0].size() <= 80 &&
+        isValidEventHeadcounts(data) &&
         data.createdBy is string && isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
@@ -418,10 +553,10 @@ service cloud.firestore {
         isGenericImmutable() &&
         incoming().updatedAt == request.time &&
         (
-          // Action 1: Host edits invitation details (guest names, side, events, or generic TMP_ nickname)
+          // Action 1: Host edits invitation details (guest names, side, events, eventHeadcounts, or generic TMP_ nickname)
           (
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'nickname', 'updatedAt'
+              'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'nickname', 'eventHeadcounts', 'updatedAt'
             ]) &&
             isValidInvitationCore(incoming(), slug)
           ) ||
@@ -432,6 +567,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['rsvp', 'updatedAt']) &&
             'rsvp' in incoming() &&
             isValidStrictMehendiRsvp(incoming().rsvp) &&
+            respectsConfiguredMehendiHeadcount(incoming().rsvp) &&
             (incoming().rsvp == null || incoming().rsvp.respondedAt == request.time)
           ) ||
           // Action 3: Generic invite guest submits named multi-guest Mehendi/Cocktail RSVP (or host edits/removes entry)

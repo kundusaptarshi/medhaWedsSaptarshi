@@ -127,6 +127,30 @@ export const EventKnowMoreModal: React.FC<EventKnowMoreModalProps> = ({
               </p>
             )}
           </div>
+
+          {event.timings && event.timings.length > 0 && (
+            <div
+              data-testid="event-know-more-timings"
+              className="pt-4 border-t border-[#E6D194]/85 text-left space-y-2.5"
+            >
+              <h3 className="text-xs font-semibold tracking-[0.2em] uppercase text-[#9E2A2B]">
+                Timings
+              </h3>
+              <dl className="rounded-xl border border-[#E6D194]/85 bg-[#FFFDF0] divide-y divide-[#EDE0C4]/90 overflow-hidden">
+                {event.timings.map((slot) => (
+                  <div
+                    key={slot.time}
+                    className="px-3.5 py-2.5 grid grid-cols-1 sm:grid-cols-[9.5rem_1fr] gap-y-0.5 sm:gap-x-3 items-baseline text-sm leading-relaxed"
+                  >
+                    <dt className="font-semibold text-[#4D0A14] tabular-nums whitespace-nowrap">
+                      {slot.time}
+                    </dt>
+                    <dd className="text-[#3E272A]">{slot.activity}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
         </div>
 
         {/* Footer Action */}

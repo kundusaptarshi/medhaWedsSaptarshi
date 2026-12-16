@@ -8,6 +8,8 @@ import {
   GENERIC_NICKNAME_PREFIX,
 } from '../utils/invitationLogic';
 
+import { EventHeadcountConfigPanel } from './EventHeadcountConfigPanel';
+
 interface InvitationFormProps {
   side: GuestSide;
   isGeneric: boolean;
@@ -15,6 +17,7 @@ interface InvitationFormProps {
   guestNames: string[];
   withFamily: boolean;
   selectedEventIds: string[];
+  eventHeadcounts: Record<string, string>;
   events: WeddingEvent[];
   validationErrors: string[];
   isSubmitting: boolean;
@@ -27,6 +30,9 @@ interface InvitationFormProps {
   onWithFamilyChange: (checked: boolean) => void;
   onToggleEvent: (eventId: string) => void;
   onToggleSelectAll: () => void;
+  onEventHeadcountChange: (eventId: string, value: string) => void;
+  onStepEventHeadcount: (eventId: string, delta: number) => void;
+  onBlurEventHeadcount: (eventId: string) => void;
   onSubmit: (e: React.FormEvent) => void;
 }
 
@@ -37,6 +43,7 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
   guestNames,
   withFamily,
   selectedEventIds,
+  eventHeadcounts,
   events,
   validationErrors,
   isSubmitting,
@@ -49,6 +56,9 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
   onWithFamilyChange,
   onToggleEvent,
   onToggleSelectAll,
+  onEventHeadcountChange,
+  onStepEventHeadcount,
+  onBlurEventHeadcount,
   onSubmit,
 }) => {
   const allSelected =
@@ -294,6 +304,19 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
               {allSelected ? 'Clear selection' : 'Select all'}
             </button>
           </div>
+
+          <EventHeadcountConfigPanel
+            isGeneric={isGeneric}
+            guestNames={guestNames}
+            withFamily={withFamily}
+            selectedEventIds={selectedEventIds}
+            events={events}
+            eventHeadcounts={eventHeadcounts}
+            idPrefix="studio"
+            onChangeHeadcount={onEventHeadcountChange}
+            onStepHeadcount={onStepEventHeadcount}
+            onBlurHeadcount={onBlurEventHeadcount}
+          />
         </div>
 
         {/* Validation Feedback */}

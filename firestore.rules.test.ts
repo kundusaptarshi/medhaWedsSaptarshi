@@ -13,30 +13,32 @@ test('firestore.rules includes default-deny global safety net, rules_version 2, 
   assert.equal(/match \/rsvps\b/.test(rulesSource), false);
 });
 
-test('firestore.rules enforces per-guest Mehendi/Cocktail-only RSVP schema with 6 alcohol choices and server timestamps', () => {
+test('firestore.rules enforces per-guest Mehendi/Cocktail-only RSVP schema with conditional mehendiPreference and server timestamps', () => {
   assert.match(
     rulesSource,
     /data\.side is string && data\.side\.size\(\) >= 1 && data\.side\.size\(\) <= 20 && data\.side in \['bride', 'groom'\]/
   );
-  assert.match(rulesSource, /function isValidAlcoholChoice\(choice\)/);
+  assert.match(rulesSource, /function isValidMehendiPreference\(pref\)/);
   assert.match(
     rulesSource,
-    /choice in \['beer', 'whiskey', 'rum', 'wine', 'vodka', 'cocktails'\]/
+    /pref in \['wearing_mehendi', 'not_wearing_mehendi'\]/
   );
   assert.match(rulesSource, /function isValidGuestPreference\(guest\)/);
   assert.match(
     rulesSource,
-    /guest\.keys\(\)\.hasOnly\(\['attending', 'foodPreference', 'alcoholPreference', 'alcoholChoice'\]\)/
+    /guest\.size\(\) == 2 &&[\s\S]*guest\.keys\(\)\.hasOnly\(\['attending', 'mehendiPreference'\]\)/
   );
   assert.match(
     rulesSource,
-    /guest\.alcoholPreference == 'alcohol' && isValidAlcoholChoice\(guest\.alcoholChoice\)/
+    /guest\.attending == 'coming' &&[\s\S]*isValidMehendiPreference\(guest\.mehendiPreference\)/
   );
   assert.match(
     rulesSource,
-    /guest\.alcoholPreference != 'alcohol' && guest\.alcoholChoice == null/
+    /guest\.attending == 'not_coming' &&[\s\S]*guest\.mehendiPreference == null/
   );
   assert.match(rulesSource, /function isValidNotComingGuestPreference\(guest\)/);
+  assert.match(rulesSource, /function isValidLegacyFourKeyMehendiEntry\(entry\)/);
+  assert.match(rulesSource, /function isValidLegacyFourKeyGenericRsvpEntry\(entry\)/);
   assert.match(rulesSource, /function isValidGuestPreferenceList\(guests, comingHeadcount\)/);
   assert.match(rulesSource, /function isValidNotComingGuestList\(guests\)/);
   assert.match(rulesSource, /function isValidMehendiRsvpEntry\(entry\)/);
@@ -75,7 +77,18 @@ test('firestore.rules validates TMP_ generic nickname, rsvps array, and protects
   assert.match(rulesSource, /function isGenericImmutable\(\)/);
   assert.match(
     rulesSource,
-    /affectedKeys\(\)\.hasOnly\(\[\s*'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'nickname', 'updatedAt'\s*\]\)/
+    /affectedKeys\(\)\.hasOnly\(\[\s*'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'nickname', 'eventHeadcounts', 'updatedAt'\s*\]\)/
+  );
+  assert.match(rulesSource, /function isValidEventHeadcountValue\(val, withFamily, guestNamesSize\)/);
+  assert.match(rulesSource, /function isValidEventHeadcounts\(data\)/);
+  assert.match(
+    rulesSource,
+    /data\.eventHeadcounts\.keys\(\)\.hasOnly\(\['mehendi-cocktail', 'mehendi', 'cocktail'\]\)/
+  );
+  assert.match(rulesSource, /function respectsConfiguredMehendiHeadcount\(rsvp\)/);
+  assert.match(
+    rulesSource,
+    /rsvp\.byEvent\['mehendi-cocktail'\]\.guests\.size\(\) <= existing\(\)\.eventHeadcounts\['mehendi-cocktail'\]/
   );
   assert.match(rulesSource, /affectedKeys\(\)\.hasOnly\(\['rsvp', 'updatedAt'\]\)/);
   const listMatches = rulesSource.match(/allow list:[^;]+;/g) ?? [];

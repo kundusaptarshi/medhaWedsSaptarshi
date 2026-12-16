@@ -157,7 +157,16 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
             {invitedEvents.length > 0 && (
               <>
                 {' · '}
-                {invitedEvents.map((e) => e.title).join(' · ')}
+                {invitedEvents
+                  .map((e) => {
+                    const limit = !isGeneric
+                      ? invitation.eventHeadcounts?.[e.id]
+                      : undefined;
+                    return typeof limit === 'number'
+                      ? `${e.title} (Max ${limit})`
+                      : e.title;
+                  })
+                  .join(' · ')}
               </>
             )}
           </p>

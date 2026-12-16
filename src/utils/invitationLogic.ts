@@ -8,10 +8,8 @@ import type {
   MehendiRsvpDraft,
   MehendiRsvpRow,
   MehendiRsvpStatusFilter,
-  RsvpAlcoholChoice,
-  RsvpAlcoholPreference,
   RsvpAttendance,
-  RsvpFoodPreference,
+  RsvpMehendiPreference,
   ValidationResult,
   WeddingEvent,
 } from '../types';
@@ -30,6 +28,7 @@ export const BLUEPRINT_LIMITS = {
   NICKNAME_MAX: 120,
   RSVP_HEADCOUNT_MIN: 1,
   RSVP_HEADCOUNT_MAX: 20,
+  RSVP_HEADCOUNT_HARD_CAP: 500,
 } as const;
 
 export const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
@@ -458,14 +457,186 @@ export function buildGenericWhatsAppShareUrl(inviteUrl: string): string {
   return `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
 }
 
+export interface StudioEventHeadcountBounds {
+  enabled: boolean;
+  min: number;
+  max: number | null;
+  defaultValue: number;
+}
+
+export const HEADCOUNT_CONFIGURABLE_EVENT_IDS = [
+  'mehendi-cocktail',
+  'mehendi',
+  'cocktail',
+] as const;
+
 /**
- * Validates personalized invitation form inputs against firebase-blueprint.json boundaries.
+ * Returns true if the event ID supports event-specific headcount configuration in Studio
+ * (Mehendi/Cocktail combined event, or independent Mehendi / Cocktail event IDs).
+ */
+export function isHeadcountConfigurableEvent(eventId: string): boolean {
+  return (
+    eventId === 'mehendi-cocktail' ||
+    eventId === 'mehendi' ||
+    eventId === 'cocktail'
+  );
+}
+
+/**
+ * Returns the deduplicated selected event IDs that support headcount configuration.
+ */
+export function getConfigurableSelectedEventIds(
+  selectedEventIds: ReadonlyArray<string>
+): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const id of selectedEventIds) {
+    if (id && isHeadcountConfigurableEvent(id) && !seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  return result;
+}
+
+/**
+ * Computes Studio headcount configuration bounds for Mehendi/Cocktail:
+ * - Enabled ONLY when more than one individual name is entered OR "With Family" is selected.
+ * - Minimum is always 1.
+ * - Maximum equals the total number of non-empty names entered when "With Family" is NOT selected.
+ * - Maximum is null (no upper limit) when "With Family" IS selected.
+ */
+export function resolveStudioEventHeadcountBounds(options: {
+  guestNames: ReadonlyArray<string>;
+  withFamily: boolean;
+}): StudioEventHeadcountBounds {
+  const nameCount = normalizeGuestNames([...options.guestNames]).length;
+  const enabled = nameCount > 1 || options.withFamily;
+  const min = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN;
+  const max = options.withFamily ? null : Math.max(min, nameCount);
+  const defaultValue = Math.max(min, nameCount);
+  return { enabled, min, max, defaultValue };
+}
+
+/**
+ * Determines whether Studio should display the event-specific headcount configuration UI.
+ */
+export function shouldShowEventHeadcountConfig(options: {
+  isGeneric: boolean;
+  guestNames: ReadonlyArray<string>;
+  withFamily: boolean;
+  selectedEventIds: ReadonlyArray<string>;
+}): boolean {
+  if (options.isGeneric) return false;
+  const bounds = resolveStudioEventHeadcountBounds({
+    guestNames: options.guestNames,
+    withFamily: options.withFamily,
+  });
+  if (!bounds.enabled) return false;
+  return getConfigurableSelectedEventIds(options.selectedEventIds).length > 0;
+}
+
+/**
+ * Parses a raw integer input (number or numeric string) for event headcount.
+ */
+export function parseHeadcountInteger(raw: unknown): number | null {
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || !Number.isInteger(raw)) return null;
+    return raw;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const parsed = Number.parseInt(trimmed, 10);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+/**
+ * Clamps a Studio headcount value within the resolved bounds (no upper cap when bounds.max is null).
+ */
+export function clampStudioEventHeadcount(
+  raw: unknown,
+  bounds: Pick<StudioEventHeadcountBounds, 'min' | 'max'>,
+  fallback = bounds.min
+): number {
+  const parsed = parseHeadcountInteger(raw);
+  const candidate = parsed !== null ? parsed : fallback;
+  const floored = Math.max(bounds.min, candidate);
+  if (bounds.max === null) {
+    return floored;
+  }
+  return Math.min(bounds.max, floored);
+}
+
+/**
+ * Sanitizes Studio-configured event headcounts for persistence on an Invitation document.
+ * - Returns undefined for generic invites, single-name non-family invites, or when no configurable event is selected.
+ * - Applies bounds independently to each selected configurable event (Mehendi / Cocktail / Mehendi-Cocktail).
+ */
+export function sanitizeEventHeadcounts(
+  rawHeadcounts: Record<string, unknown> | null | undefined,
+  options: {
+    isGeneric?: boolean;
+    guestNames: ReadonlyArray<string>;
+    withFamily: boolean;
+    selectedEventIds: ReadonlyArray<string>;
+  }
+): Record<string, number> | undefined {
+  if (options.isGeneric) return undefined;
+  const bounds = resolveStudioEventHeadcountBounds({
+    guestNames: options.guestNames,
+    withFamily: options.withFamily,
+  });
+  if (!bounds.enabled) return undefined;
+
+  const configurableIds = getConfigurableSelectedEventIds(options.selectedEventIds);
+  if (configurableIds.length === 0) return undefined;
+
+  const result: Record<string, number> = {};
+  for (const eventId of configurableIds) {
+    const rawVal = rawHeadcounts ? rawHeadcounts[eventId] : undefined;
+    const parsed = parseHeadcountInteger(rawVal);
+    if (parsed !== null) {
+      result[eventId] = clampStudioEventHeadcount(parsed, bounds, bounds.defaultValue);
+    } else {
+      result[eventId] = bounds.defaultValue;
+    }
+  }
+
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+/**
+ * Parses a persisted Firestore `eventHeadcounts` map into a clean Record<string, number> | undefined.
+ */
+export function parseStoredEventHeadcounts(
+  raw: unknown
+): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const parsedMap: Record<string, number> = {};
+  for (const [key, val] of Object.entries(obj)) {
+    if (!isHeadcountConfigurableEvent(key)) continue;
+    const num = parseHeadcountInteger(val);
+    if (num !== null && num >= BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN) {
+      parsedMap[key] = num;
+    }
+  }
+  return Object.keys(parsedMap).length > 0 ? parsedMap : undefined;
+}
+
+/**
+ * Validates personalized invitation form inputs against firebase-blueprint.json boundaries
+ * and optional event-specific headcount limits.
  */
 export function validateInvitationDraft(
   side: GuestSide,
   rawGuestNames: string[],
   withFamily: boolean,
-  selectedEventIds: string[]
+  selectedEventIds: string[],
+  eventHeadcountsDraft?: Record<string, number | string | null | undefined>
 ): ValidationResult {
   const errors: string[] = [];
   const names = normalizeGuestNames(rawGuestNames);
@@ -496,6 +667,40 @@ export function validateInvitationDraft(
     errors.push('Please select at least one wedding event for this guest.');
   } else if (uniqueEvents.length > BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS) {
     errors.push(`A maximum of ${BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS} events can be selected.`);
+  }
+
+  // Validate event-specific headcount configuration when active & provided
+  if (eventHeadcountsDraft && names.length > 0) {
+    const bounds = resolveStudioEventHeadcountBounds({
+      guestNames: names,
+      withFamily,
+    });
+    if (bounds.enabled) {
+      const configurableIds = getConfigurableSelectedEventIds(uniqueEvents);
+      for (const eventId of configurableIds) {
+        if (!Object.prototype.hasOwnProperty.call(eventHeadcountsDraft, eventId)) {
+          continue;
+        }
+        const rawVal = eventHeadcountsDraft[eventId];
+        const eventTitle =
+          WEDDING_EVENTS.find((ev) => ev.id === eventId)?.title ??
+          (eventId === 'mehendi'
+            ? 'Mehendi'
+            : eventId === 'cocktail'
+              ? 'Cocktail'
+              : eventId);
+        const parsed = parseHeadcountInteger(rawVal);
+        if (parsed === null || parsed < bounds.min) {
+          errors.push(
+            `${eventTitle} headcount must be a whole number of at least ${bounds.min}.`
+          );
+        } else if (bounds.max !== null && parsed > bounds.max) {
+          errors.push(
+            `${eventTitle} headcount cannot exceed ${bounds.max} (total guest names entered).`
+          );
+        }
+      }
+    }
   }
 
   return {
@@ -582,22 +787,6 @@ export function formatTimestamp(ms: number): string {
 export const MEHENDI_EVENT_ID = 'mehendi-cocktail';
 export const GENERIC_RSVPS_MAX_ITEMS = 200;
 
-export const RSVP_ALCOHOL_CHOICES: ReadonlyArray<{
-  value: RsvpAlcoholChoice;
-  label: string;
-}> = [
-  { value: 'beer', label: 'Beer' },
-  { value: 'whiskey', label: 'Whiskey' },
-  { value: 'rum', label: 'Rum' },
-  { value: 'wine', label: 'Wine' },
-  { value: 'vodka', label: 'Vodka' },
-  { value: 'cocktails', label: 'Cocktails' },
-] as const;
-
-export const VALID_ALCOHOL_CHOICE_SET = new Set<string>(
-  RSVP_ALCOHOL_CHOICES.map((opt) => opt.value)
-);
-
 /**
  * RSVP applies exclusively to the Mehendi/Cocktail celebration.
  */
@@ -621,11 +810,13 @@ export function generateGenericRsvpId(): string {
   return `gr_${ts}_${rand}`;
 }
 
-export function normalizeAlcoholChoice(raw: unknown): RsvpAlcoholChoice | null {
+export function normalizeMehendiPreference(
+  raw: unknown
+): RsvpMehendiPreference | null {
   if (typeof raw !== 'string') return null;
   const cleaned = raw.trim().toLowerCase();
-  if (VALID_ALCOHOL_CHOICE_SET.has(cleaned)) {
-    return cleaned as RsvpAlcoholChoice;
+  if (cleaned === 'wearing_mehendi' || cleaned === 'not_wearing_mehendi') {
+    return cleaned;
   }
   return null;
 }
@@ -633,12 +824,20 @@ export function normalizeAlcoholChoice(raw: unknown): RsvpAlcoholChoice | null {
 export function clampRsvpHeadcount(
   raw: unknown,
   fallback = 1,
-  minHeadcount: number = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
+  minHeadcount: number = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+  maxHeadcount?: number
 ): number {
+  const effectiveMax =
+    typeof maxHeadcount === 'number' && Number.isFinite(maxHeadcount)
+      ? Math.max(
+          BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+          Math.min(BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP, Math.trunc(maxHeadcount))
+        )
+      : BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX;
   const safeMin = Math.max(
     BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
     Math.min(
-      BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX,
+      effectiveMax,
       typeof minHeadcount === 'number' && Number.isFinite(minHeadcount)
         ? Math.trunc(minHeadcount)
         : BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
@@ -646,17 +845,14 @@ export function clampRsvpHeadcount(
   );
   const num =
     typeof raw === 'number' && Number.isFinite(raw) ? Math.trunc(raw) : fallback;
-  return Math.max(
-    safeMin,
-    Math.min(BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX, num)
-  );
+  return Math.max(safeMin, Math.min(effectiveMax, num));
 }
 
 /**
  * Resolves the minimum headcount allowed on the Mehendi/Cocktail RSVP form.
  * - Generic invitations always start at 1 guest.
- * - Personalized invitations (both with and without family) lock the minimum
- *   headcount to the number of invited names on the invitation (at least 1).
+ * - Legacy personalized invitations without an event-specific configured headcount
+ *   lock the minimum headcount to the number of invited names on the invitation (at least 1).
  */
 export function resolveRsvpMinHeadcount(options: {
   isGeneric: boolean;
@@ -671,9 +867,87 @@ export function resolveRsvpMinHeadcount(options: {
   );
 }
 
+export interface ResolvedRsvpHeadcountBounds {
+  canEditHeadcount: boolean;
+  minHeadcount: number;
+  maxHeadcount: number;
+  defaultHeadcount: number;
+  isConfiguredLimit: boolean;
+}
+
 /**
- * Normalizes a single guest's attendance and food/beverage preferences.
- * When `attending === 'not_coming'`, all food/beverage preferences are forced to `null`.
+ * Resolves the effective RSVP headcount rules for an invitation:
+ * - Generic invites: editable, min 1, max 20 (existing behavior).
+ * - Personalized invites with a Studio-configured event headcount limit:
+ *   editable (1..configuredMax), min ALWAYS 1, max strictly equal to configuredMax.
+ * - Single-name or legacy personalized invites without a configured event headcount:
+ *   preserves exact existing behavior (fixed to 1 for single-name without family,
+ *   editable min=guestCount..20 for legacy With Family).
+ */
+export function resolveRsvpHeadcountBounds(options: {
+  isGeneric: boolean;
+  withFamily: boolean;
+  guestCount: number;
+  configuredMaxHeadcount?: number | null;
+}): ResolvedRsvpHeadcountBounds {
+  if (options.isGeneric) {
+    return {
+      canEditHeadcount: true,
+      minHeadcount: BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+      maxHeadcount: BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX,
+      defaultHeadcount: BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+      isConfiguredLimit: false,
+    };
+  }
+
+  const parsedConfigured =
+    options.configuredMaxHeadcount !== null &&
+    options.configuredMaxHeadcount !== undefined
+      ? parseHeadcountInteger(options.configuredMaxHeadcount)
+      : null;
+
+  if (
+    parsedConfigured !== null &&
+    parsedConfigured >= BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
+  ) {
+    const maxHeadcount = Math.min(
+      BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP,
+      parsedConfigured
+    );
+    const minHeadcount = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN;
+    const safeGuestCount = Math.max(
+      minHeadcount,
+      Number.isFinite(options.guestCount) ? Math.trunc(options.guestCount) : 1
+    );
+    const defaultHeadcount = Math.min(safeGuestCount, maxHeadcount);
+    return {
+      canEditHeadcount: true,
+      minHeadcount,
+      maxHeadcount,
+      defaultHeadcount,
+      isConfiguredLimit: true,
+    };
+  }
+
+  const legacyMin = resolveRsvpMinHeadcount({
+    isGeneric: false,
+    guestCount: options.guestCount,
+  });
+  return {
+    canEditHeadcount: options.withFamily,
+    minHeadcount: legacyMin,
+    maxHeadcount: options.withFamily
+      ? BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX
+      : legacyMin,
+    defaultHeadcount: legacyMin,
+    isConfiguredLimit: false,
+  };
+}
+
+/**
+ * Normalizes a single guest's attendance and conditional Mehendi preference.
+ * When `attending === 'not_coming'`, `mehendiPreference` is always forced to `null`.
+ * Gracefully ignores legacy dining/beverage fields from older RSVP records.
  */
 export function normalizeGuestRsvpPreference(
   raw: unknown,
@@ -682,9 +956,7 @@ export function normalizeGuestRsvpPreference(
   if (!raw || typeof raw !== 'object') {
     return {
       attending: defaultAttending,
-      foodPreference: null,
-      alcoholPreference: null,
-      alcoholChoice: null,
+      mehendiPreference: null,
     };
   }
   const obj = raw as Record<string, unknown>;
@@ -696,43 +968,28 @@ export function normalizeGuestRsvpPreference(
   if (attending === 'not_coming') {
     return {
       attending: 'not_coming',
-      foodPreference: null,
-      alcoholPreference: null,
-      alcoholChoice: null,
+      mehendiPreference: null,
     };
   }
 
-  const foodPreference: RsvpFoodPreference | null =
-    obj.foodPreference === 'veg' || obj.foodPreference === 'non_veg'
-      ? obj.foodPreference
-      : null;
-  const alcoholPreference: RsvpAlcoholPreference | null =
-    obj.alcoholPreference === 'alcohol' || obj.alcoholPreference === 'no_alcohol'
-      ? obj.alcoholPreference
-      : null;
-  const alcoholChoice: RsvpAlcoholChoice | null =
-    alcoholPreference === 'alcohol'
-      ? normalizeAlcoholChoice(obj.alcoholChoice)
-      : null;
-
   return {
     attending: 'coming',
-    foodPreference,
-    alcoholPreference,
-    alcoholChoice,
+    mehendiPreference: normalizeMehendiPreference(obj.mehendiPreference),
   };
 }
 
 /**
  * Strictly normalizes a Mehendi/Cocktail RSVP entry into the canonical per-guest format:
  * - Always returns `{ attending, headcount, guests }`.
- * - Each guest entry holds its own `attending` (`'coming' | 'not_coming'`), plus food &
- *   beverage preferences (forced to `null` whenever that guest is `'not_coming'`).
+ * - Each guest entry holds its own `attending` (`'coming' | 'not_coming'`) and conditional
+ *   `mehendiPreference` (`'wearing_mehendi' | 'not_wearing_mehendi' | null`, forced to `null`
+ *   whenever that guest is `'not_coming'`).
  * - Top-level `attending` is `'coming'` if at least one guest is coming (with `headcount`
  *   equal to the count of coming guests), or `'not_coming'` with `headcount: null` if all
  *   guests are not coming.
- * - Backward compatible: upgrades legacy entries where individual guests omitted `attending`,
- *   legacy single-guest top-level preference docs, and legacy `not_coming` docs with `guests: []`.
+ * - Backward compatible: upgrades legacy entries (previous 4-key food/alcohol guests, 3-key
+ *   guests without `attending`, single-guest top-level docs, and legacy `not_coming` docs with
+ *   `guests: []`) cleanly without errors.
  * - Returns `null` for unanswered or invalid entries.
  */
 export function normalizeMehendiRsvpEntry(raw: unknown): EventRsvpEntry | null {
@@ -744,7 +1001,7 @@ export function normalizeMehendiRsvpEntry(raw: unknown): EventRsvpEntry | null {
     const fallbackAttending: RsvpAttendance =
       topAttending === 'not_coming' ? 'not_coming' : 'coming';
     const guests = entry.guests
-      .slice(0, BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX)
+      .slice(0, BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP)
       .map((g) => normalizeGuestRsvpPreference(g, fallbackAttending));
 
     const comingCount = guests.filter((g) => g.attending === 'coming').length;
@@ -779,9 +1036,7 @@ export function normalizeMehendiRsvpEntry(raw: unknown): EventRsvpEntry | null {
     while (guests.length < targetCount) {
       guests.push({
         attending: 'coming',
-        foodPreference: null,
-        alcoholPreference: null,
-        alcoholChoice: null,
+        mehendiPreference: null,
       });
     }
 
@@ -883,39 +1138,44 @@ export function getGenericInvitationRsvps(
 export function createEmptyGuestRsvpDraft(): GuestRsvpPreferenceDraft {
   return {
     attending: '',
-    foodPreference: '',
-    alcoholPreference: '',
-    alcoholChoice: '',
+    mehendiPreference: '',
   };
 }
 
 /**
- * Resizes the per-guest draft preference array to `targetCount`, preserving existing
+ * Resizes the per-guest draft array to `targetCount`, preserving existing
  * guest choices when incrementing or decrementing.
  */
 export function resizeGuestRsvpDrafts(
   current: ReadonlyArray<GuestRsvpPreferenceDraft>,
-  targetCount: number
+  targetCount: number,
+  maxHeadcount?: number
 ): GuestRsvpPreferenceDraft[] {
-  const count = clampRsvpHeadcount(targetCount, 1);
+  const effectiveMax =
+    maxHeadcount ??
+    Math.max(
+      BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX,
+      Number.isFinite(targetCount) ? Math.trunc(targetCount) : 1
+    );
+  const count = clampRsvpHeadcount(
+    targetCount,
+    1,
+    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+    effectiveMax
+  );
   const next: GuestRsvpPreferenceDraft[] = [];
   for (let i = 0; i < count; i++) {
     if (i < current.length) {
       const existing = current[i];
-      if (existing.attending === 'not_coming') {
+      if (existing.attending === 'coming') {
         next.push({
-          attending: 'not_coming',
-          foodPreference: '',
-          alcoholPreference: '',
-          alcoholChoice: '',
+          attending: 'coming',
+          mehendiPreference: existing.mehendiPreference,
         });
       } else {
         next.push({
           attending: existing.attending,
-          foodPreference: existing.foodPreference,
-          alcoholPreference: existing.alcoholPreference,
-          alcoholChoice:
-            existing.alcoholPreference === 'alcohol' ? existing.alcoholChoice : '',
+          mehendiPreference: '',
         });
       }
     } else {
@@ -927,13 +1187,25 @@ export function resizeGuestRsvpDrafts(
 
 export function createEmptyMehendiRsvpDraft(
   guestName = '',
-  initialHeadcount = 1
+  initialHeadcount = 1,
+  maxHeadcount?: number
 ): MehendiRsvpDraft {
-  const count = clampRsvpHeadcount(initialHeadcount, 1);
+  const effectiveMax =
+    maxHeadcount ??
+    Math.max(
+      BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX,
+      Number.isFinite(initialHeadcount) ? Math.trunc(initialHeadcount) : 1
+    );
+  const count = clampRsvpHeadcount(
+    initialHeadcount,
+    1,
+    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+    effectiveMax
+  );
   return {
     guestName,
     headcount: count,
-    guests: resizeGuestRsvpDrafts([], count),
+    guests: resizeGuestRsvpDrafts([], count, effectiveMax),
   };
 }
 
@@ -944,20 +1216,35 @@ export function buildInitialMehendiRsvpDraft(
   existingEntry?: EventRsvpEntry | null,
   guestName = '',
   defaultHeadcount = 1,
-  minHeadcount: number = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
+  minHeadcount: number = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+  maxHeadcount?: number
 ): MehendiRsvpDraft {
+  const effectiveMax =
+    maxHeadcount ??
+    Math.max(
+      BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX,
+      Number.isFinite(defaultHeadcount) ? Math.trunc(defaultHeadcount) : 1,
+      existingEntry?.guests?.length ?? 0
+    );
   const safeMin = clampRsvpHeadcount(
     minHeadcount,
-    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
+    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+    effectiveMax
   );
-  const safeDefault = clampRsvpHeadcount(defaultHeadcount, safeMin, safeMin);
+  const safeDefault = clampRsvpHeadcount(
+    defaultHeadcount,
+    safeMin,
+    safeMin,
+    effectiveMax
+  );
   if (!existingEntry) {
-    return createEmptyMehendiRsvpDraft(guestName, safeDefault);
+    return createEmptyMehendiRsvpDraft(guestName, safeDefault, effectiveMax);
   }
 
   const normalized = normalizeMehendiRsvpEntry(existingEntry);
   if (!normalized) {
-    return createEmptyMehendiRsvpDraft(guestName, safeDefault);
+    return createEmptyMehendiRsvpDraft(guestName, safeDefault, effectiveMax);
   }
 
   // Legacy `not_coming` entries stored `guests: []` — hydrate all default guest rows as `not_coming`.
@@ -967,26 +1254,26 @@ export function buildInitialMehendiRsvpDraft(
       headcount: safeDefault,
       guests: Array.from({ length: safeDefault }, () => ({
         attending: 'not_coming',
-        foodPreference: '',
-        alcoholPreference: '',
-        alcoholChoice: '',
+        mehendiPreference: '',
       })),
     };
   }
 
   const savedGuests = normalized.guests;
-  const totalCount = clampRsvpHeadcount(savedGuests.length, safeDefault, safeMin);
+  const totalCount = clampRsvpHeadcount(
+    savedGuests.length,
+    safeDefault,
+    safeMin,
+    effectiveMax
+  );
   const guestDrafts: GuestRsvpPreferenceDraft[] = resizeGuestRsvpDrafts(
     savedGuests.map((g) => ({
       attending: g.attending,
-      foodPreference: g.attending === 'coming' ? g.foodPreference ?? '' : '',
-      alcoholPreference: g.attending === 'coming' ? g.alcoholPreference ?? '' : '',
-      alcoholChoice:
-        g.attending === 'coming' && g.alcoholPreference === 'alcohol'
-          ? g.alcoholChoice ?? ''
-          : '',
+      mehendiPreference:
+        g.attending === 'coming' ? g.mehendiPreference ?? '' : '',
     })),
-    totalCount
+    totalCount,
+    effectiveMax
   );
 
   return {
@@ -999,20 +1286,24 @@ export function buildInitialMehendiRsvpDraft(
 export interface ValidateMehendiRsvpOptions {
   requireGuestName: boolean;
   allowEmptyAttendance?: boolean;
-  /** When provided (Without Family invitations), forces the exact fixed guest count. */
+  /** When provided (Without Family legacy invitations), forces the exact fixed guest count. */
   fixedHeadcount?: number;
-  /** When provided (With Family invitations with named guests), enforces a minimum headcount floor. */
+  /** Enforces a minimum headcount floor (1 when configured in Studio). */
   minHeadcount?: number;
+  /** Enforces an event-specific maximum headcount configured in Studio. */
+  maxHeadcount?: number;
 }
 
 /**
- * Validates and normalizes a multi-guest Mehendi/Cocktail RSVP draft with per-guest Coming/Not Coming.
+ * Validates and normalizes a multi-guest Mehendi/Cocktail RSVP draft with per-guest Coming/Not Coming
+ * and conditional Wearing Mehendi / Not Wearing Mehendi selection.
  * - Enforces required Guest Name when `requireGuestName` is true (generic invites).
- * - Resolves total guest rows (fixedHeadcount when Without Family, else draft.headcount within minHeadcount..20).
+ * - Resolves total guest rows (fixedHeadcount when fixed, else draft.headcount within minHeadcount..maxHeadcount).
+ * - Rejects headcounts exceeding `maxHeadcount` when an event-specific maximum is configured.
  * - If all guest rows have empty attendance (`''`): returns `entry: null` when `allowEmptyAttendance`
  *   is true, otherwise returns a validation error.
- * - Each guest must choose `'coming'` or `'not_coming'`. Coming guests require food, beverage,
- *   and (when alcohol) alcoholChoice; Not Coming guests always store `null` for all preferences.
+ * - Each guest must choose `'coming'` or `'not_coming'`. Coming guests must select `'wearing_mehendi'`
+ *   or `'not_wearing_mehendi'`; Not Coming guests always store `mehendiPreference: null`.
  * - Top-level `attending` is `'coming'` if >= 1 guest is coming (with `headcount` = coming guest count),
  *   or `'not_coming'` with `headcount: null` when every guest is `'not_coming'`.
  */
@@ -1038,15 +1329,43 @@ export function validateMehendiRsvpDraft(
     }
   }
 
+  const effectiveMax =
+    options.maxHeadcount !== undefined
+      ? clampRsvpHeadcount(
+          options.maxHeadcount,
+          BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX,
+          BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+          BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP
+        )
+      : BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX;
+
   const effectiveMin = clampRsvpHeadcount(
     options.minHeadcount ?? BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
-    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
+    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+    effectiveMax
   );
+
+  if (
+    options.fixedHeadcount === undefined &&
+    options.maxHeadcount !== undefined &&
+    draft.headcount > effectiveMax
+  ) {
+    errors.push(
+      `Guest count cannot exceed the maximum of ${effectiveMax} for this event.`
+    );
+  }
+
   const targetCount =
     options.fixedHeadcount !== undefined
-      ? clampRsvpHeadcount(options.fixedHeadcount, 1)
-      : clampRsvpHeadcount(draft.headcount, effectiveMin, effectiveMin);
-  const resized = resizeGuestRsvpDrafts(draft.guests, targetCount);
+      ? clampRsvpHeadcount(
+          options.fixedHeadcount,
+          1,
+          BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+          effectiveMax
+        )
+      : clampRsvpHeadcount(draft.headcount, effectiveMin, effectiveMin, effectiveMax);
+  const resized = resizeGuestRsvpDrafts(draft.guests, targetCount, effectiveMax);
 
   const allUnselected = resized.every((g) => g.attending === '');
   if (allUnselected) {
@@ -1058,7 +1377,11 @@ export function validateMehendiRsvpDraft(
         guestName: trimmedName,
       };
     }
-    errors.push('Please select Coming or Not Coming for each guest.');
+    errors.push(
+      targetCount === 1
+        ? 'Please select Coming or Not Coming.'
+        : 'Please select Coming or Not Coming for each guest.'
+    );
     return {
       valid: false,
       errors,
@@ -1069,40 +1392,35 @@ export function validateMehendiRsvpDraft(
 
   const normalizedGuests: GuestRsvpPreference[] = resized.map((g, idx) => {
     const guestLabel = `Guest ${idx + 1}`;
+    const prefix = targetCount > 1 ? `${guestLabel}: ` : '';
     if (g.attending !== 'coming' && g.attending !== 'not_coming') {
-      errors.push(`${guestLabel}: Please select Coming or Not Coming.`);
+      errors.push(`${prefix}Please select Coming or Not Coming.`);
       return {
         attending: 'not_coming',
-        foodPreference: null,
-        alcoholPreference: null,
-        alcoholChoice: null,
+        mehendiPreference: null,
       };
     }
 
     if (g.attending === 'not_coming') {
       return {
         attending: 'not_coming',
-        foodPreference: null,
-        alcoholPreference: null,
-        alcoholChoice: null,
+        mehendiPreference: null,
       };
     }
 
-    if (!g.foodPreference) {
-      errors.push(`${guestLabel}: Please select Veg or Non-Veg.`);
+    if (
+      g.mehendiPreference !== 'wearing_mehendi' &&
+      g.mehendiPreference !== 'not_wearing_mehendi'
+    ) {
+      errors.push(
+        `${prefix}Please select Wearing Mehendi or Not Wearing Mehendi.`
+      );
     }
-    if (!g.alcoholPreference) {
-      errors.push(`${guestLabel}: Please select Alcohol or Non-Alcohol.`);
-    } else if (g.alcoholPreference === 'alcohol' && !g.alcoholChoice) {
-      errors.push(`${guestLabel}: Please select an Alcohol type.`);
-    }
+
     return normalizeGuestRsvpPreference(
       {
         attending: 'coming',
-        foodPreference: g.foodPreference || null,
-        alcoholPreference: g.alcoholPreference || null,
-        alcoholChoice:
-          g.alcoholPreference === 'alcohol' ? g.alcoholChoice || null : null,
+        mehendiPreference: g.mehendiPreference || null,
       },
       'coming'
     );
@@ -1195,6 +1513,7 @@ export function buildMehendiRsvpRows(
       guestName: inv.displayGuestName,
       withFamily: inv.withFamily,
       fixedGuestCount: Math.max(1, cleanedNames.length),
+      configuredMaxHeadcount: inv.eventHeadcounts?.[MEHENDI_EVENT_ID],
       guestLabels: cleanedNames,
       entry: mehendiEntry,
       respondedAtMs,
@@ -1264,11 +1583,10 @@ export interface MehendiRsvpSummaryCounts {
   /** Total individual guests marked Not Coming (or legacy not_coming responses). */
   notComing: number;
   pending: number;
-  veg: number;
-  nonVeg: number;
-  alcohol: number;
-  noAlcohol: number;
-  alcoholChoices: Record<RsvpAlcoholChoice, number>;
+  wearingMehendi: number;
+  notWearingMehendi: number;
+  /** Coming guests from legacy records where Mehendi preference was not recorded. */
+  mehendiUnspecified: number;
 }
 
 /**
@@ -1284,18 +1602,9 @@ export function summarizeMehendiRsvpRows(
     comingResponses: 0,
     notComing: 0,
     pending: 0,
-    veg: 0,
-    nonVeg: 0,
-    alcohol: 0,
-    noAlcohol: 0,
-    alcoholChoices: {
-      beer: 0,
-      whiskey: 0,
-      rum: 0,
-      wine: 0,
-      vodka: 0,
-      cocktails: 0,
-    },
+    wearingMehendi: 0,
+    notWearingMehendi: 0,
+    mehendiUnspecified: 0,
   };
 
   for (const row of rows) {
@@ -1311,16 +1620,12 @@ export function summarizeMehendiRsvpRows(
         if (guest.attending === 'coming') {
           rowHasComing = true;
           summary.coming += 1;
-          if (guest.foodPreference === 'veg') summary.veg += 1;
-          else if (guest.foodPreference === 'non_veg') summary.nonVeg += 1;
-
-          if (guest.alcoholPreference === 'alcohol') {
-            summary.alcohol += 1;
-            if (guest.alcoholChoice) {
-              summary.alcoholChoices[guest.alcoholChoice] += 1;
-            }
-          } else if (guest.alcoholPreference === 'no_alcohol') {
-            summary.noAlcohol += 1;
+          if (guest.mehendiPreference === 'wearing_mehendi') {
+            summary.wearingMehendi += 1;
+          } else if (guest.mehendiPreference === 'not_wearing_mehendi') {
+            summary.notWearingMehendi += 1;
+          } else {
+            summary.mehendiUnspecified += 1;
           }
         } else if (guest.attending === 'not_coming') {
           summary.notComing += 1;
@@ -1330,8 +1635,10 @@ export function summarizeMehendiRsvpRows(
         summary.comingResponses += 1;
       }
     } else if (entry.attending === 'coming') {
+      const count = clampRsvpHeadcount(entry.headcount, 1);
       summary.comingResponses += 1;
-      summary.coming += clampRsvpHeadcount(entry.headcount, 1);
+      summary.coming += count;
+      summary.mehendiUnspecified += count;
     } else if (entry.attending === 'not_coming') {
       summary.notComing += 1;
     } else {
@@ -1367,84 +1674,35 @@ export function formatEventAttendanceLabel(entry?: EventRsvpEntry | null): strin
   return entry.attending === 'coming' ? 'Coming' : 'Not Coming';
 }
 
-export function formatGuestFoodLabel(guest?: GuestRsvpPreference | null): string {
-  if (!guest || guest.attending !== 'coming' || !guest.foodPreference) return '—';
-  return guest.foodPreference === 'veg' ? 'Veg' : 'Non-Veg';
-}
-
-export function formatGuestAlcoholLabel(guest?: GuestRsvpPreference | null): string {
-  if (!guest || guest.attending !== 'coming' || !guest.alcoholPreference) return '—';
-  return guest.alcoholPreference === 'alcohol' ? 'Alcohol' : 'Non-Alcohol';
-}
-
-export function formatGuestAlcoholChoiceLabel(
+export function formatGuestMehendiLabel(
   guest?: GuestRsvpPreference | null
 ): string {
-  if (
-    !guest ||
-    guest.attending !== 'coming' ||
-    guest.alcoholPreference !== 'alcohol' ||
-    !guest.alcoholChoice
-  ) {
-    return '—';
+  if (!guest || guest.attending !== 'coming') return '—';
+  if (guest.mehendiPreference === 'wearing_mehendi') return 'Wearing Mehendi';
+  if (guest.mehendiPreference === 'not_wearing_mehendi') {
+    return 'Not Wearing Mehendi';
   }
-  const found = RSVP_ALCOHOL_CHOICES.find((opt) => opt.value === guest.alcoholChoice);
-  return found ? found.label : '—';
+  return 'Not specified';
 }
 
-export function formatEventFoodLabel(entry?: EventRsvpEntry | null): string {
+export function formatEventMehendiLabel(entry?: EventRsvpEntry | null): string {
   if (!entry || entry.attending !== 'coming') return '—';
   const comingGuests = entry.guests.filter((g) => g.attending === 'coming');
   if (comingGuests.length === 0) return '—';
   if (comingGuests.length === 1) {
-    return formatGuestFoodLabel(comingGuests[0]);
+    return formatGuestMehendiLabel(comingGuests[0]);
   }
-  let veg = 0;
-  let nonVeg = 0;
+  let wearing = 0;
+  let notWearing = 0;
+  let unspecified = 0;
   for (const g of comingGuests) {
-    if (g.foodPreference === 'veg') veg += 1;
-    else if (g.foodPreference === 'non_veg') nonVeg += 1;
+    if (g.mehendiPreference === 'wearing_mehendi') wearing += 1;
+    else if (g.mehendiPreference === 'not_wearing_mehendi') notWearing += 1;
+    else unspecified += 1;
   }
   const parts: string[] = [];
-  if (veg > 0) parts.push(`${veg} Veg`);
-  if (nonVeg > 0) parts.push(`${nonVeg} Non-Veg`);
+  if (wearing > 0) parts.push(`${wearing} Wearing Mehendi`);
+  if (notWearing > 0) parts.push(`${notWearing} Not Wearing Mehendi`);
+  if (unspecified > 0) parts.push(`${unspecified} Not specified`);
   return parts.length > 0 ? parts.join(', ') : '—';
-}
-
-export function formatEventAlcoholLabel(entry?: EventRsvpEntry | null): string {
-  if (!entry || entry.attending !== 'coming') return '—';
-  const comingGuests = entry.guests.filter((g) => g.attending === 'coming');
-  if (comingGuests.length === 0) return '—';
-  if (comingGuests.length === 1) {
-    return formatGuestAlcoholLabel(comingGuests[0]);
-  }
-  let alcohol = 0;
-  let nonAlcohol = 0;
-  for (const g of comingGuests) {
-    if (g.alcoholPreference === 'alcohol') alcohol += 1;
-    else if (g.alcoholPreference === 'no_alcohol') nonAlcohol += 1;
-  }
-  const parts: string[] = [];
-  if (alcohol > 0) parts.push(`${alcohol} Alcohol`);
-  if (nonAlcohol > 0) parts.push(`${nonAlcohol} Non-Alcohol`);
-  return parts.length > 0 ? parts.join(', ') : '—';
-}
-
-export function formatAlcoholChoiceLabel(entry?: EventRsvpEntry | null): string {
-  if (!entry || entry.attending !== 'coming') return '—';
-  const comingGuests = entry.guests.filter((g) => g.attending === 'coming');
-  if (comingGuests.length === 0) return '—';
-  if (comingGuests.length === 1) {
-    return formatGuestAlcoholChoiceLabel(comingGuests[0]);
-  }
-  const counts = new Map<RsvpAlcoholChoice, number>();
-  for (const g of comingGuests) {
-    if (g.alcoholPreference === 'alcohol' && g.alcoholChoice) {
-      counts.set(g.alcoholChoice, (counts.get(g.alcoholChoice) ?? 0) + 1);
-    }
-  }
-  if (counts.size === 0) return '—';
-  return RSVP_ALCOHOL_CHOICES.filter((opt) => counts.has(opt.value))
-    .map((opt) => `${counts.get(opt.value)} ${opt.label}`)
-    .join(', ');
 }
