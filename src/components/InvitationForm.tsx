@@ -203,7 +203,7 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
                   onChange={(e) => onGuestNameChange(idx, e.target.value)}
                   placeholder={
                     idx === 0
-                      ? 'e.g. Mr. & Mrs. Sourav Sen'
+                      ? 'e.g. Sourav Sen'
                       : 'e.g. Priya Sen'
                   }
                   maxLength={120}

@@ -50,6 +50,8 @@ export interface WeddingEventDetail {
   dressCodeBreakdown?: DressCodeBreakdownItem[];
   /** Optional structured event timings schedule displayed after Dress Code. */
   timings?: EventTimingItem[];
+  /** Optional list of venue rules displayed after Timings. */
+  venueRules?: string[];
   /** Portrait looping video URL for the event's vertical media frame. */
   videoSrc?: string;
   /** True for events whose location, directions link, and video depend on Bride's vs Groom's side. */
@@ -77,6 +79,7 @@ interface WeddingEventBaseConfig {
   dressCode: string;
   dressCodeBreakdown?: DressCodeBreakdownItem[];
   timings?: EventTimingItem[];
+  venueRules?: string[];
   shared?: {
     venueName: string;
     venueAddress: string;
@@ -170,6 +173,14 @@ const WEDDING_EVENT_CONFIGS: Record<string, WeddingEventBaseConfig> = {
         time: '9:00 PM – 11:00 PM',
         activity: 'Dinner.',
       },
+    ],
+    venueRules: [
+      'Covered footwear is required for all guests.',
+      'The venue must be vacated by 11:30 PM.',
+      'Helmets and sharp objects are not permitted on the premises.',
+      'Any damage to venue property will be chargeable.',
+      'Extra cleaning due to sickness or vomiting will be chargeable.',
+      'Narcotic drugs and psychotropic substances are strictly prohibited.',
     ],
     shared: {
       ...FIVE_MAD_MEN_VENUE,
@@ -330,6 +341,7 @@ function materializeEventDetail(
         dressCode: config.dressCode,
         dressCodeBreakdown: config.dressCodeBreakdown,
         timings: config.timings,
+        venueRules: config.venueRules,
         videoSrc: brideData.videoSrc,
         sideSpecific,
         resolvedSide: 'generic',
@@ -360,6 +372,7 @@ function materializeEventDetail(
       dressCode: config.dressCode,
       dressCodeBreakdown: config.dressCodeBreakdown,
       timings: config.timings,
+      venueRules: config.venueRules,
       videoSrc: sideData.videoSrc,
       sideSpecific,
       resolvedSide: sideMode,
@@ -386,6 +399,7 @@ function materializeEventDetail(
     dressCode: config.dressCode,
     dressCodeBreakdown: config.dressCodeBreakdown,
     timings: config.timings,
+    venueRules: config.venueRules,
     videoSrc: shared.videoSrc,
     sideSpecific,
     resolvedSide: sideMode,

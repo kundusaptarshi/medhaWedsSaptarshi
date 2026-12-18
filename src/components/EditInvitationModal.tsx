@@ -421,7 +421,7 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
                       value={name}
                       onChange={(e) => handleGuestNameChange(idx, e.target.value)}
                       placeholder={
-                        idx === 0 ? 'e.g. Mr. & Mrs. Sourav Sen' : 'e.g. Priya Sen'
+                        idx === 0 ? 'e.g. Sourav Sen' : 'e.g. Priya Sen'
                       }
                       maxLength={120}
                       aria-label={`Edit guest name ${idx + 1}`}
