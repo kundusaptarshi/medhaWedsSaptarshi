@@ -145,23 +145,30 @@ const WEDDING_EVENT_CONFIGS: Record<string, WeddingEventBaseConfig> = {
     startIso: '2027-02-07T16:30:00+05:30',
     durationHours: 6.5,
     dressCode:
-      'We kindly request smart, presentable attire paired with covered footwear—similar to what you would wear for an evening out at a pub. Feel free to dress up in smart-casuals, semi-formals, or festive Indo-western wear with closed-toe shoes so you are comfortable and venue-ready for the celebration.',
+      'Women: Indo-western outfits, party-wear sarees, lehengas, or festive salwar suits. Men: Blazers, smart-casuals, semi-formals, or casual kurtas.',
+    dressCodeBreakdown: [
+      {
+        label: 'Women',
+        details:
+          'Indo-western outfits, party-wear sarees, lehengas, or festive salwar suits.',
+      },
+      {
+        label: 'Men',
+        details: 'Blazers, smart-casuals, semi-formals, or casual kurtas.',
+      },
+    ],
     timings: [
       {
-        time: '4:30 PM onwards',
-        activity: 'Mehendi celebrations begin.',
+        time: '4:30 PM - 7:00 PM',
+        activity: 'Mehendi celebrations.',
       },
       {
         time: '7:00 PM – 9:00 PM',
-        activity: 'Alcohol and starters will be served.',
+        activity: 'Cocktails and DJ.',
       },
       {
-        time: '9:00 PM – 10:30 PM',
-        activity: 'Dinner will be served.',
-      },
-      {
-        time: 'Until 11:00 PM',
-        activity: 'The party continues!',
+        time: '9:00 PM – 11:00 PM',
+        activity: 'Dinner.',
       },
     ],
     shared: {
