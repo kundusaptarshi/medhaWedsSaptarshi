@@ -126,6 +126,14 @@ export const EventKnowMoreModal: React.FC<EventKnowMoreModalProps> = ({
                 {event.dressCode}
               </p>
             )}
+            {event.dressCodeNote && (
+              <p
+                data-testid="event-know-more-dresscode-note"
+                className="text-sm font-semibold text-[#4D0A14] leading-relaxed"
+              >
+                {event.dressCodeNote}
+              </p>
+            )}
           </div>
 
           {event.timings && event.timings.length > 0 && (
@@ -149,27 +157,6 @@ export const EventKnowMoreModal: React.FC<EventKnowMoreModalProps> = ({
                   </div>
                 ))}
               </dl>
-            </div>
-          )}
-
-          {event.venueRules && event.venueRules.length > 0 && (
-            <div
-              data-testid="event-know-more-venue-rules"
-              className="pt-4 border-t border-[#E6D194]/85 text-left space-y-2.5"
-            >
-              <h3 className="text-xs font-semibold tracking-[0.2em] uppercase text-[#9E2A2B]">
-                Venue Rules
-              </h3>
-              <ol className="rounded-xl border border-[#E6D194]/85 bg-[#FFFDF0] px-4 py-3 space-y-2 text-sm text-[#3E272A] leading-relaxed">
-                {event.venueRules.map((rule, index) => (
-                  <li key={rule} className="flex items-baseline gap-2.5">
-                    <span className="font-semibold text-[#4D0A14] tabular-nums shrink-0">
-                      {index + 1}.
-                    </span>
-                    <span>{rule}</span>
-                  </li>
-                ))}
-              </ol>
             </div>
           )}
         </div>

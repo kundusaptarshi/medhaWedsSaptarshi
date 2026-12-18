@@ -49,26 +49,24 @@ service cloud.firestore {
       );
     }
 
-    // --- Event-Specific Headcount Configuration Validation ---
-    function isValidEventHeadcountValue(val, withFamily, guestNamesSize) {
+    // --- Event-Specific Headcount Configuration Validation (all invitation types) ---
+    function isValidEventHeadcountValue(val) {
       return val is int &&
         val >= 1 &&
-        (withFamily == true || val <= guestNamesSize);
+        val <= 500;
     }
 
     function isValidEventHeadcounts(data) {
       return !('eventHeadcounts' in data) ||
         data.eventHeadcounts == null || (
-          (!('isGeneric' in data) || data.isGeneric == false) &&
-          (data.withFamily == true || data.guestNames.size() > 1) &&
           data.eventHeadcounts is map &&
           data.eventHeadcounts.keys().hasOnly(['mehendi-cocktail', 'mehendi', 'cocktail']) &&
           (!('mehendi-cocktail' in data.eventHeadcounts) ||
-            isValidEventHeadcountValue(data.eventHeadcounts['mehendi-cocktail'], data.withFamily, data.guestNames.size())) &&
+            isValidEventHeadcountValue(data.eventHeadcounts['mehendi-cocktail'])) &&
           (!('mehendi' in data.eventHeadcounts) ||
-            isValidEventHeadcountValue(data.eventHeadcounts['mehendi'], data.withFamily, data.guestNames.size())) &&
+            isValidEventHeadcountValue(data.eventHeadcounts['mehendi'])) &&
           (!('cocktail' in data.eventHeadcounts) ||
-            isValidEventHeadcountValue(data.eventHeadcounts['cocktail'], data.withFamily, data.guestNames.size()))
+            isValidEventHeadcountValue(data.eventHeadcounts['cocktail']))
         );
     }
 
@@ -155,7 +153,7 @@ service cloud.firestore {
         !('eventHeadcounts' in existing()) ||
         existing().eventHeadcounts == null ||
         !('mehendi-cocktail' in existing().eventHeadcounts) ||
-        rsvp.byEvent['mehendi-cocktail'].guests.size() <= existing().eventHeadcounts['mehendi-cocktail'];
+        rsvp.byEvent['mehendi-cocktail'].guests.size() == existing().eventHeadcounts['mehendi-cocktail'];
     }
 
     // --- Legacy-Compatible RSVP Validation (preserves host editing & arrayUnion on older docs without relaxing new writes) ---
@@ -340,6 +338,13 @@ service cloud.firestore {
         );
     }
 
+    function respectsConfiguredGenericHeadcount(entry) {
+      return !('eventHeadcounts' in existing()) ||
+        existing().eventHeadcounts == null ||
+        !('mehendi-cocktail' in existing().eventHeadcounts) ||
+        entry.guests.size() == existing().eventHeadcounts['mehendi-cocktail'];
+    }
+
     function isValidLegacyFourKeyGenericRsvpEntry(entry) {
       return entry is map &&
         entry.size() == 6 &&
@@ -462,15 +467,17 @@ service cloud.firestore {
           (
             (!('rsvps' in existing()) || existing().rsvps == null || existing().rsvps.size() == 0) &&
             incoming().rsvps.size() == 1 &&
-            isValidGenericRsvpEntry(incoming().rsvps[0])
+            isValidGenericRsvpEntry(incoming().rsvps[0]) &&
+            respectsConfiguredGenericHeadcount(incoming().rsvps[0])
           ) || (
-            // Append subsequent named submission (guest form via arrayUnion; preserves existing legacy index 0 while enforcing strict 2-key schema on new last element)
+            // Append subsequent named submission (guest form via arrayUnion; preserves existing legacy index 0 while enforcing strict 2-key schema + configured fixed headcount on new last element)
             'rsvps' in existing() &&
             existing().rsvps is list &&
             existing().rsvps.size() >= 1 &&
             incoming().rsvps.size() == existing().rsvps.size() + 1 &&
             incoming().rsvps[0] == existing().rsvps[0] &&
-            isValidGenericRsvpEntry(incoming().rsvps[incoming().rsvps.size() - 1])
+            isValidGenericRsvpEntry(incoming().rsvps[incoming().rsvps.size() - 1]) &&
+            respectsConfiguredGenericHeadcount(incoming().rsvps[incoming().rsvps.size() - 1])
           ) || (
             // Studio host edits, migrates legacy entries, or removes an entry in Check RSVP (all entries normalized to strict 2-key schema)
             isValidGenericRsvpList(incoming().rsvps)

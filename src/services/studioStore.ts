@@ -109,9 +109,7 @@ function mapDocToInvitation(
       })
     : [];
 
-  const eventHeadcounts = isGeneric
-    ? undefined
-    : parseStoredEventHeadcounts(data.eventHeadcounts);
+  const eventHeadcounts = parseStoredEventHeadcounts(data.eventHeadcounts);
 
   return {
     slug,
@@ -246,7 +244,8 @@ export async function createGenericInvitation(
   side: GuestSide,
   rawNickname: string,
   selectedEventIds: string[],
-  existingSlugs: string[]
+  existingSlugs: string[],
+  rawEventHeadcounts?: Record<string, number | string | null | undefined>
 ): Promise<InvitationRecord> {
   const nickname = formatGenericNickname(rawNickname).slice(
     0,
@@ -260,6 +259,12 @@ export async function createGenericInvitation(
     0,
     BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS
   );
+  const eventHeadcounts = sanitizeEventHeadcounts(rawEventHeadcounts, {
+    isGeneric: true,
+    guestNames: [nickname],
+    withFamily: false,
+    selectedEventIds: eventIds,
+  });
 
   const used = new Set(existingSlugs);
   let slug = generateUniqueSlug([nickname], used, false);
@@ -274,7 +279,7 @@ export async function createGenericInvitation(
 
   const path = `invitations/${slug}`;
   try {
-    await setDoc(doc(db, 'invitations', slug), {
+    const payload: Record<string, unknown> = {
       slug,
       isGeneric: true,
       nickname,
@@ -288,7 +293,11 @@ export async function createGenericInvitation(
       createdBy: STUDIO_AUTHOR_ID,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (eventHeadcounts) {
+      payload.eventHeadcounts = eventHeadcounts;
+    }
+    await setDoc(doc(db, 'invitations', slug), payload);
     const now = Date.now();
     return {
       slug,
@@ -299,6 +308,7 @@ export async function createGenericInvitation(
       withFamily: false,
       displayGuestName: nickname,
       eventIds,
+      ...(eventHeadcounts ? { eventHeadcounts } : {}),
       rsvp: null,
       rsvps: [],
       genericRsvps: [],
@@ -358,7 +368,8 @@ export async function updateGenericInvitation(
   slug: string,
   side: GuestSide,
   rawNickname: string,
-  selectedEventIds: string[]
+  selectedEventIds: string[],
+  rawEventHeadcounts?: Record<string, number | string | null | undefined>
 ): Promise<void> {
   const nickname = formatGenericNickname(rawNickname).slice(
     0,
@@ -372,6 +383,12 @@ export async function updateGenericInvitation(
     0,
     BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS
   );
+  const eventHeadcounts = sanitizeEventHeadcounts(rawEventHeadcounts, {
+    isGeneric: true,
+    guestNames: [nickname],
+    withFamily: false,
+    selectedEventIds: eventIds,
+  });
 
   const path = `invitations/${slug}`;
   try {
@@ -382,6 +399,7 @@ export async function updateGenericInvitation(
       withFamily: false,
       displayGuestName: nickname,
       eventIds,
+      eventHeadcounts: eventHeadcounts ?? null,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

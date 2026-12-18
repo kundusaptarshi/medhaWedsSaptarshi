@@ -208,12 +208,11 @@ function StudioDashboard() {
   };
 
   useEffect(() => {
-    if (isGeneric) return;
-    const bounds = resolveStudioEventHeadcountBounds({ guestNames, withFamily });
-    if (!bounds.enabled) {
-      touchedHeadcountEventsRef.current = {};
-      return;
-    }
+    const bounds = resolveStudioEventHeadcountBounds({
+      isGeneric,
+      guestNames,
+      withFamily,
+    });
     const configurableIds = getConfigurableSelectedEventIds(selectedEventIds);
     const activeSet = new Set(configurableIds);
     for (const key of Object.keys(touchedHeadcountEventsRef.current)) {
@@ -235,12 +234,6 @@ function StudioDashboard() {
             next[eventId] = target;
             changed = true;
           }
-        } else if (bounds.max !== null) {
-          const parsed = parseHeadcountInteger(currentRaw);
-          if (parsed !== null && parsed > bounds.max) {
-            next[eventId] = String(bounds.max);
-            changed = true;
-          }
         }
       }
       return changed ? next : prev;
@@ -254,7 +247,11 @@ function StudioDashboard() {
   };
 
   const handleStepEventHeadcount = (eventId: string, delta: number) => {
-    const bounds = resolveStudioEventHeadcountBounds({ guestNames, withFamily });
+    const bounds = resolveStudioEventHeadcountBounds({
+      isGeneric,
+      guestNames,
+      withFamily,
+    });
     if (!bounds.enabled) return;
     touchedHeadcountEventsRef.current[eventId] = true;
     setEventHeadcounts((prev) => {
@@ -270,7 +267,11 @@ function StudioDashboard() {
   };
 
   const handleBlurEventHeadcount = (eventId: string) => {
-    const bounds = resolveStudioEventHeadcountBounds({ guestNames, withFamily });
+    const bounds = resolveStudioEventHeadcountBounds({
+      isGeneric,
+      guestNames,
+      withFamily,
+    });
     if (!bounds.enabled) return;
     setEventHeadcounts((prev) => {
       const clamped = clampStudioEventHeadcount(
@@ -294,6 +295,7 @@ function StudioDashboard() {
   };
 
   const handleGenericChange = (checked: boolean) => {
+    touchedHeadcountEventsRef.current = {};
     setIsGeneric(checked);
     setValidationErrors([]);
   };
@@ -310,7 +312,8 @@ function StudioDashboard() {
       const validation = validateGenericInvitationDraft(
         side,
         genericNickname,
-        selectedEventIds
+        selectedEventIds,
+        eventHeadcounts
       );
       if (!validation.valid) {
         setValidationErrors(validation.errors);
@@ -326,7 +329,8 @@ function StudioDashboard() {
           side,
           genericNickname,
           validEventIds,
-          invitations.map((i) => i.slug)
+          invitations.map((i) => i.slug),
+          eventHeadcounts
         );
         setNewlyGeneratedInvitation(created);
         showToast(
@@ -404,7 +408,8 @@ function StudioDashboard() {
           slug,
           nextSide,
           nextGenericNickname,
-          validEventIds
+          validEventIds,
+          nextEventHeadcounts
         );
         const label = formatGenericNicknameDisplay(nextGenericNickname);
         setEditTarget(null);

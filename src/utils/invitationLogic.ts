@@ -372,12 +372,14 @@ export function parseGenericInviteParams(search: string): {
 }
 
 /**
- * Validates persistent generic invitation draft inputs (requires side, internal nickname, and at least one event).
+ * Validates persistent generic invitation draft inputs (requires side, internal nickname, at least one event,
+ * and valid optional event-specific headcounts).
  */
 export function validateGenericInvitationDraft(
   side: GuestSide,
   rawNickname: string,
-  selectedEventIds: string[]
+  selectedEventIds: string[],
+  eventHeadcountsDraft?: Record<string, number | string | null | undefined>
 ): ValidationResult {
   const errors: string[] = [];
   if (side !== 'bride' && side !== 'groom') {
@@ -397,6 +399,34 @@ export function validateGenericInvitationDraft(
   } else if (uniqueEvents.length > BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS) {
     errors.push(`A maximum of ${BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS} events can be selected.`);
   }
+
+  if (eventHeadcountsDraft) {
+    const configurableIds = getConfigurableSelectedEventIds(uniqueEvents);
+    for (const eventId of configurableIds) {
+      if (!Object.prototype.hasOwnProperty.call(eventHeadcountsDraft, eventId)) {
+        continue;
+      }
+      const rawVal = eventHeadcountsDraft[eventId];
+      const eventTitle =
+        WEDDING_EVENTS.find((ev) => ev.id === eventId)?.title ??
+        (eventId === 'mehendi'
+          ? 'Mehendi'
+          : eventId === 'cocktail'
+            ? 'Cocktail'
+            : eventId);
+      const parsed = parseHeadcountInteger(rawVal);
+      if (parsed === null || parsed < BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN) {
+        errors.push(
+          `${eventTitle} headcount must be a whole number of at least ${BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN}.`
+        );
+      } else if (parsed > BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP) {
+        errors.push(
+          `${eventTitle} headcount cannot exceed ${BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP}.`
+        );
+      }
+    }
+  }
+
   return {
     valid: errors.length === 0,
     errors,
@@ -501,25 +531,30 @@ export function getConfigurableSelectedEventIds(
 
 /**
  * Computes Studio headcount configuration bounds for Mehendi/Cocktail:
- * - Enabled ONLY when more than one individual name is entered OR "With Family" is selected.
- * - Minimum is always 1.
- * - Maximum equals the total number of non-empty names entered when "With Family" is NOT selected.
- * - Maximum is null (no upper limit) when "With Family" IS selected.
+ * - Enabled in ALL cases whenever a configurable event (e.g., Mehendi/Cocktail) is selected.
+ * - Minimum is always 1 (capped at 500 in persistence/Firestore).
+ * - Default value equals 1 for generic invites, or the count of non-empty guest names (min 1) for personalized invites.
  */
 export function resolveStudioEventHeadcountBounds(options: {
+  isGeneric?: boolean;
   guestNames: ReadonlyArray<string>;
   withFamily: boolean;
 }): StudioEventHeadcountBounds {
-  const nameCount = normalizeGuestNames([...options.guestNames]).length;
-  const enabled = nameCount > 1 || options.withFamily;
   const min = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN;
-  const max = options.withFamily ? null : Math.max(min, nameCount);
-  const defaultValue = Math.max(min, nameCount);
-  return { enabled, min, max, defaultValue };
+  const defaultValue = options.isGeneric
+    ? min
+    : Math.max(min, normalizeGuestNames([...options.guestNames]).length);
+  return {
+    enabled: true,
+    min,
+    max: null,
+    defaultValue,
+  };
 }
 
 /**
- * Determines whether Studio should display the event-specific headcount configuration UI.
+ * Determines whether Studio should display the event-specific headcount configuration UI:
+ * shown in ALL cases (single-name, multi-name, withFamily, and generic) when Mehendi/Cocktail is selected.
  */
 export function shouldShowEventHeadcountConfig(options: {
   isGeneric: boolean;
@@ -527,12 +562,6 @@ export function shouldShowEventHeadcountConfig(options: {
   withFamily: boolean;
   selectedEventIds: ReadonlyArray<string>;
 }): boolean {
-  if (options.isGeneric) return false;
-  const bounds = resolveStudioEventHeadcountBounds({
-    guestNames: options.guestNames,
-    withFamily: options.withFamily,
-  });
-  if (!bounds.enabled) return false;
   return getConfigurableSelectedEventIds(options.selectedEventIds).length > 0;
 }
 
@@ -554,7 +583,7 @@ export function parseHeadcountInteger(raw: unknown): number | null {
 }
 
 /**
- * Clamps a Studio headcount value within the resolved bounds (no upper cap when bounds.max is null).
+ * Clamps a Studio headcount value within the resolved bounds (and Firestore's 500 hard cap).
  */
 export function clampStudioEventHeadcount(
   raw: unknown,
@@ -564,16 +593,16 @@ export function clampStudioEventHeadcount(
   const parsed = parseHeadcountInteger(raw);
   const candidate = parsed !== null ? parsed : fallback;
   const floored = Math.max(bounds.min, candidate);
-  if (bounds.max === null) {
-    return floored;
-  }
-  return Math.min(bounds.max, floored);
+  const upper =
+    bounds.max === null
+      ? BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP
+      : Math.min(bounds.max, BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP);
+  return Math.min(upper, floored);
 }
 
 /**
- * Sanitizes Studio-configured event headcounts for persistence on an Invitation document.
- * - Returns undefined for generic invites, single-name non-family invites, or when no configurable event is selected.
- * - Applies bounds independently to each selected configurable event (Mehendi / Cocktail / Mehendi-Cocktail).
+ * Sanitizes Studio-configured event headcounts for persistence on any Invitation document
+ * (personalized or generic) whenever a configurable event (e.g. Mehendi/Cocktail) is selected.
  */
 export function sanitizeEventHeadcounts(
   rawHeadcounts: Record<string, unknown> | null | undefined,
@@ -584,8 +613,8 @@ export function sanitizeEventHeadcounts(
     selectedEventIds: ReadonlyArray<string>;
   }
 ): Record<string, number> | undefined {
-  if (options.isGeneric) return undefined;
   const bounds = resolveStudioEventHeadcountBounds({
+    isGeneric: options.isGeneric,
     guestNames: options.guestNames,
     withFamily: options.withFamily,
   });
@@ -670,8 +699,9 @@ export function validateInvitationDraft(
   }
 
   // Validate event-specific headcount configuration when active & provided
-  if (eventHeadcountsDraft && names.length > 0) {
+  if (eventHeadcountsDraft) {
     const bounds = resolveStudioEventHeadcountBounds({
+      isGeneric: false,
       guestNames: names,
       withFamily,
     });
@@ -694,9 +724,9 @@ export function validateInvitationDraft(
           errors.push(
             `${eventTitle} headcount must be a whole number of at least ${bounds.min}.`
           );
-        } else if (bounds.max !== null && parsed > bounds.max) {
+        } else if (parsed > BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP) {
           errors.push(
-            `${eventTitle} headcount cannot exceed ${bounds.max} (total guest names entered).`
+            `${eventTitle} headcount cannot exceed ${BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP}.`
           );
         }
       }
@@ -876,13 +906,10 @@ export interface ResolvedRsvpHeadcountBounds {
 }
 
 /**
- * Resolves the effective RSVP headcount rules for an invitation:
- * - Generic invites: editable, min 1, max 20 (existing behavior).
- * - Personalized invites with a Studio-configured event headcount limit:
- *   editable (1..configuredMax), min ALWAYS 1, max strictly equal to configuredMax.
- * - Single-name or legacy personalized invites without a configured event headcount:
- *   preserves exact existing behavior (fixed to 1 for single-name without family,
- *   editable min=guestCount..20 for legacy With Family).
+ * Resolves the effective fixed RSVP headcount rules for an invitation:
+ * - Guests CANNOT manipulate headcounts on the RSVP form (`canEditHeadcount` is ALWAYS false).
+ * - Uses Studio-configured `eventHeadcounts['mehendi-cocktail']` when set (for both personalized & generic invites).
+ * - Falls back to 1 for legacy generic invites, or `guestCount` (min 1) for legacy personalized invites.
  */
 export function resolveRsvpHeadcountBounds(options: {
   isGeneric: boolean;
@@ -890,57 +917,36 @@ export function resolveRsvpHeadcountBounds(options: {
   guestCount: number;
   configuredMaxHeadcount?: number | null;
 }): ResolvedRsvpHeadcountBounds {
-  if (options.isGeneric) {
-    return {
-      canEditHeadcount: true,
-      minHeadcount: BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
-      maxHeadcount: BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX,
-      defaultHeadcount: BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
-      isConfiguredLimit: false,
-    };
-  }
-
   const parsedConfigured =
     options.configuredMaxHeadcount !== null &&
     options.configuredMaxHeadcount !== undefined
       ? parseHeadcountInteger(options.configuredMaxHeadcount)
       : null;
 
-  if (
+  const isConfiguredLimit =
     parsedConfigured !== null &&
-    parsedConfigured >= BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
-  ) {
-    const maxHeadcount = Math.min(
-      BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP,
-      parsedConfigured
-    );
-    const minHeadcount = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN;
-    const safeGuestCount = Math.max(
-      minHeadcount,
-      Number.isFinite(options.guestCount) ? Math.trunc(options.guestCount) : 1
-    );
-    const defaultHeadcount = Math.min(safeGuestCount, maxHeadcount);
-    return {
-      canEditHeadcount: true,
-      minHeadcount,
-      maxHeadcount,
-      defaultHeadcount,
-      isConfiguredLimit: true,
-    };
-  }
+    parsedConfigured >= BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN;
 
-  const legacyMin = resolveRsvpMinHeadcount({
-    isGeneric: false,
-    guestCount: options.guestCount,
-  });
+  const fallbackCount = options.isGeneric
+    ? BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
+    : Math.max(
+        BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
+        Number.isFinite(options.guestCount)
+          ? Math.trunc(options.guestCount)
+          : BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN
+      );
+
+  const fixedHeadcount = Math.min(
+    BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP,
+    isConfiguredLimit ? parsedConfigured : fallbackCount
+  );
+
   return {
-    canEditHeadcount: options.withFamily,
-    minHeadcount: legacyMin,
-    maxHeadcount: options.withFamily
-      ? BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX
-      : legacyMin,
-    defaultHeadcount: legacyMin,
-    isConfiguredLimit: false,
+    canEditHeadcount: false,
+    minHeadcount: fixedHeadcount,
+    maxHeadcount: fixedHeadcount,
+    defaultHeadcount: fixedHeadcount,
+    isConfiguredLimit,
   };
 }
 
@@ -1337,7 +1343,16 @@ export function validateMehendiRsvpDraft(
           BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
           BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP
         )
-      : BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX;
+      : options.fixedHeadcount !== undefined &&
+          Number.isFinite(options.fixedHeadcount)
+        ? Math.min(
+            BLUEPRINT_LIMITS.RSVP_HEADCOUNT_HARD_CAP,
+            Math.max(
+              BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX,
+              Math.trunc(options.fixedHeadcount)
+            )
+          )
+        : BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MAX;
 
   const effectiveMin = clampRsvpHeadcount(
     options.minHeadcount ?? BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN,
@@ -1473,6 +1488,7 @@ export function buildMehendiRsvpRows(
     if (inv.isGeneric) {
       const trackingNickname = getGenericTrackingLabel(inv);
       const genericEntries = getGenericInvitationRsvps(inv);
+      const configuredGenericHeadcount = inv.eventHeadcounts?.[MEHENDI_EVENT_ID];
       for (const item of genericEntries) {
         rows.push({
           rowKey: `${inv.slug}::${item.id}`,
@@ -1482,8 +1498,10 @@ export function buildMehendiRsvpRows(
           genericNickname: trackingNickname,
           side: inv.side,
           guestName: item.guestName,
-          withFamily: true,
-          fixedGuestCount: 1,
+          withFamily: false,
+          fixedGuestCount:
+            configuredGenericHeadcount ?? Math.max(1, item.guests.length),
+          configuredMaxHeadcount: configuredGenericHeadcount,
           guestLabels: [],
           entry: {
             attending: item.attending,

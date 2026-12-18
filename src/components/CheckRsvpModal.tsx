@@ -4,8 +4,6 @@ import {
   Check,
   Download,
   Edit3,
-  Minus,
-  Plus,
   RotateCcw,
   Search,
   Trash2,
@@ -27,7 +25,6 @@ import {
   BLUEPRINT_LIMITS,
   buildInitialMehendiRsvpDraft,
   buildMehendiRsvpRows,
-  clampRsvpHeadcount,
   createEmptyMehendiRsvpDraft,
   filterMehendiRsvpRows,
   formatEventAttendanceLabel,
@@ -138,31 +135,32 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
       configuredMaxHeadcount: row.configuredMaxHeadcount,
     });
 
-  const startInlineEdit = (row: MehendiRsvpRow) => {
+  const getRowEffectiveGuestCount = (row: MehendiRsvpRow) => {
     const bounds = getRowHeadcountBounds(row);
+    if (bounds.isConfiguredLimit) return bounds.minHeadcount;
+    const savedCount = row.entry?.guests.length ?? 0;
+    return savedCount > 0
+      ? Math.max(bounds.minHeadcount, savedCount)
+      : bounds.minHeadcount;
+  };
+
+  const startInlineEdit = (row: MehendiRsvpRow) => {
+    const effectiveCount = getRowEffectiveGuestCount(row);
     const initial = buildInitialMehendiRsvpDraft(
       row.entry,
       row.guestName,
-      bounds.defaultHeadcount,
-      bounds.minHeadcount,
-      bounds.maxHeadcount
+      effectiveCount,
+      effectiveCount,
+      effectiveCount
     );
     setEditingRowKey(row.rowKey);
-    const resolvedCount = bounds.canEditHeadcount
-      ? clampRsvpHeadcount(
-          initial.headcount,
-          bounds.defaultHeadcount,
-          bounds.minHeadcount,
-          bounds.maxHeadcount
-        )
-      : bounds.minHeadcount;
     setEditDraft({
       ...initial,
-      headcount: resolvedCount,
+      headcount: effectiveCount,
       guests: resizeGuestRsvpDrafts(
         initial.guests,
-        resolvedCount,
-        bounds.maxHeadcount
+        effectiveCount,
+        effectiveCount
       ),
     });
     setSaveError(null);
@@ -174,21 +172,13 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
     opt: RsvpAttendance
   ) => {
     const isGenericRow = row.source === 'generic';
-    const bounds = getRowHeadcountBounds(row);
+    const targetCount = getRowEffectiveGuestCount(row);
     setSaveError(null);
     setEditDraft((cur) => {
-      const targetCount = bounds.canEditHeadcount
-        ? clampRsvpHeadcount(
-            cur.headcount,
-            bounds.defaultHeadcount,
-            bounds.minHeadcount,
-            bounds.maxHeadcount
-          )
-        : bounds.minHeadcount;
       const next = resizeGuestRsvpDrafts(
         cur.guests,
         targetCount,
-        bounds.maxHeadcount
+        targetCount
       ).map((g, i) => {
         if (i !== idx) return g;
         if (!isGenericRow && g.attending === opt) {
@@ -212,28 +202,14 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
     });
   };
 
-  const handleAdjustEditHeadcount = (row: MehendiRsvpRow, delta: number) => {
-    const bounds = getRowHeadcountBounds(row);
-    setSaveError(null);
-    setEditDraft((cur) => {
-      const nextCount = clampRsvpHeadcount(
-        cur.headcount + delta,
-        bounds.defaultHeadcount,
-        bounds.minHeadcount,
-        bounds.maxHeadcount
-      );
-      return {
-        ...cur,
-        headcount: nextCount,
-        guests: resizeGuestRsvpDrafts(cur.guests, nextCount, bounds.maxHeadcount),
-      };
-    });
-  };
-
   const handleEditGuestMehendi = (idx: number, opt: RsvpMehendiPreference) => {
     setSaveError(null);
     setEditDraft((cur) => {
-      const next = resizeGuestRsvpDrafts(cur.guests, cur.headcount).map((g, i) =>
+      const next = resizeGuestRsvpDrafts(
+        cur.guests,
+        cur.headcount,
+        cur.headcount
+      ).map((g, i) =>
         i === idx ? { ...g, mehendiPreference: opt } : g
       );
       return { ...cur, guests: next };
@@ -242,14 +218,23 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
 
   const handleSaveRow = async (row: MehendiRsvpRow) => {
     const isGenericRow = row.source === 'generic';
-    const bounds = getRowHeadcountBounds(row);
-    const validation = validateMehendiRsvpDraft(editDraft, {
-      requireGuestName: isGenericRow,
-      allowEmptyAttendance: !isGenericRow,
-      fixedHeadcount: bounds.canEditHeadcount ? undefined : bounds.minHeadcount,
-      minHeadcount: bounds.canEditHeadcount ? bounds.minHeadcount : undefined,
-      maxHeadcount: bounds.canEditHeadcount ? bounds.maxHeadcount : undefined,
-    });
+    const effectiveCount = getRowEffectiveGuestCount(row);
+    const validation = validateMehendiRsvpDraft(
+      {
+        ...editDraft,
+        headcount: effectiveCount,
+        guests: resizeGuestRsvpDrafts(
+          editDraft.guests,
+          effectiveCount,
+          effectiveCount
+        ),
+      },
+      {
+        requireGuestName: isGenericRow,
+        allowEmptyAttendance: !isGenericRow,
+        fixedHeadcount: effectiveCount,
+      }
+    );
     if (!validation.valid) {
       setSaveError(validation.errors[0]);
       return;
@@ -542,9 +527,7 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
                     const isEditing = editingRowKey === row.rowKey;
                     const isGenericRow = row.source === 'generic';
                     const rowBounds = getRowHeadcountBounds(row);
-                    const canEditHeadcount = rowBounds.canEditHeadcount;
-                    const rowMinHeadcount = rowBounds.minHeadcount;
-                    const rowMaxHeadcount = rowBounds.maxHeadcount;
+                    const rowEffectiveCount = getRowEffectiveGuestCount(row);
                     const statusLabel = formatEventAttendanceLabel(row.entry);
                     const guestsList = row.entry?.guests ?? [];
                     const comingCount = guestsList.filter(
@@ -732,8 +715,8 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
                                     setEditDraft(
                                       createEmptyMehendiRsvpDraft(
                                         editDraft.guestName,
-                                        rowBounds.defaultHeadcount,
-                                        rowMaxHeadcount
+                                        rowEffectiveCount,
+                                        rowEffectiveCount
                                       )
                                     );
                                     setSaveError(null);
@@ -749,94 +732,60 @@ export const CheckRsvpModal: React.FC<CheckRsvpModalProps> = ({
                               )}
                             </div>
 
-                            {(isGenericRow || canEditHeadcount) && (
-                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                                {isGenericRow && (
-                                  <div className="sm:col-span-6">
-                                    <label
-                                      htmlFor={`edit-generic-name-${row.rowKey}`}
-                                      className="block text-[11px] font-semibold text-[#4C373A] mb-1"
-                                    >
-                                      Guest Name
-                                    </label>
-                                    <input
-                                      id={`edit-generic-name-${row.rowKey}`}
-                                      type="text"
-                                      maxLength={BLUEPRINT_LIMITS.GUEST_NAME_MAX}
-                                      value={editDraft.guestName}
-                                      onChange={(e) => {
-                                        setSaveError(null);
-                                        setEditDraft((cur) => ({
-                                          ...cur,
-                                          guestName: e.target.value,
-                                        }));
-                                      }}
-                                      className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-2.5 py-1.5 text-xs text-[#231618] focus:outline-none focus:border-[#9E2A2B]"
-                                    />
-                                  </div>
-                                )}
-
-                                {/* Headcount Controls (Configured Limit, With Family, or Generic) */}
-                                {canEditHeadcount && (
-                                  <div
-                                    className={
-                                      isGenericRow
-                                        ? 'sm:col-span-6'
-                                        : 'sm:col-span-12'
-                                    }
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                              {isGenericRow && (
+                                <div className="sm:col-span-6">
+                                  <label
+                                    htmlFor={`edit-generic-name-${row.rowKey}`}
+                                    className="block text-[11px] font-semibold text-[#4C373A] mb-1"
                                   >
-                                    <span className="block text-[11px] font-semibold text-[#4C373A] mb-1">
-                                      Guests
-                                      {rowBounds.isConfiguredLimit && (
-                                        <span className="ml-1.5 font-normal text-[#7A6265] tabular-nums">
-                                          (Min {rowMinHeadcount} · Max {rowMaxHeadcount})
-                                        </span>
-                                      )}
-                                    </span>
-                                    <div className="inline-flex items-center gap-2">
-                                      <button
-                                        type="button"
-                                        disabled={
-                                          editDraft.headcount <= rowMinHeadcount
-                                        }
-                                        onClick={() =>
-                                          handleAdjustEditHeadcount(row, -1)
-                                        }
-                                        aria-label="Decrease headcount"
-                                        className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[#E6D194] bg-[#FFFDF0] text-[#4D0A14] hover:bg-[#F9E8AE] disabled:opacity-40 cursor-pointer"
-                                      >
-                                        <Minus className="w-3.5 h-3.5" />
-                                      </button>
-                                      <span className="min-w-[1.5rem] text-center font-semibold text-sm text-[#4D0A14] tabular-nums">
-                                        {editDraft.headcount}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        disabled={
-                                          editDraft.headcount >= rowMaxHeadcount
-                                        }
-                                        onClick={() =>
-                                          handleAdjustEditHeadcount(row, 1)
-                                        }
-                                        aria-label="Increase headcount"
-                                        className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-[#E6D194] bg-[#FFFDF0] text-[#4D0A14] hover:bg-[#F9E8AE] disabled:opacity-40 cursor-pointer"
-                                      >
-                                        <Plus className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-                                  </div>
-                                )}
+                                    Guest Name
+                                  </label>
+                                  <input
+                                    id={`edit-generic-name-${row.rowKey}`}
+                                    type="text"
+                                    maxLength={BLUEPRINT_LIMITS.GUEST_NAME_MAX}
+                                    value={editDraft.guestName}
+                                    onChange={(e) => {
+                                      setSaveError(null);
+                                      setEditDraft((cur) => ({
+                                        ...cur,
+                                        guestName: e.target.value,
+                                      }));
+                                    }}
+                                    className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-2.5 py-1.5 text-xs text-[#231618] focus:outline-none focus:border-[#9E2A2B]"
+                                  />
+                                </div>
+                              )}
+
+                              <div
+                                className={
+                                  isGenericRow
+                                    ? 'sm:col-span-6'
+                                    : 'sm:col-span-12'
+                                }
+                              >
+                                <p className="text-[11px] text-[#6B5457] tabular-nums">
+                                  Fixed Headcount:{' '}
+                                  <strong
+                                    data-testid="edit-fixed-headcount-value"
+                                    className="font-semibold text-[#4D0A14]"
+                                  >
+                                    {rowEffectiveCount}{' '}
+                                    {rowEffectiveCount === 1
+                                      ? 'guest'
+                                      : 'guests'}
+                                  </strong>
+                                </p>
                               </div>
-                            )}
+                            </div>
 
                             {/* Per-Guest Attendance & Conditional Mehendi Rows inside Editor */}
                             <div className="space-y-2">
                               {resizeGuestRsvpDrafts(
                                 editDraft.guests,
-                                canEditHeadcount
-                                  ? editDraft.headcount
-                                  : row.fixedGuestCount,
-                                rowMaxHeadcount
+                                rowEffectiveCount,
+                                rowEffectiveCount
                               ).map((guest, gIdx) => {
                                 const individualLabel =
                                   !isGenericRow &&

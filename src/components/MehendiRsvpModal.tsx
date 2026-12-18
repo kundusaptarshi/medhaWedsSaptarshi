@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Minus, Plus, RotateCcw, Send } from 'lucide-react';
+import { RotateCcw, Send } from 'lucide-react';
 import type {
   EventRsvpEntry,
   MehendiRsvpDraft,
@@ -9,7 +9,6 @@ import type {
 import {
   BLUEPRINT_LIMITS,
   buildInitialMehendiRsvpDraft,
-  clampRsvpHeadcount,
   createEmptyMehendiRsvpDraft,
   resizeGuestRsvpDrafts,
   resolveRsvpHeadcountBounds,
@@ -55,10 +54,8 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
   onSubmit,
 }) => {
   const {
-    canEditHeadcount,
     minHeadcount,
     maxHeadcount,
-    defaultHeadcount: resolvedDefaultHeadcount,
     isConfiguredLimit,
   } = resolveRsvpHeadcountBounds({
     isGeneric,
@@ -67,13 +64,15 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
     configuredMaxHeadcount,
   });
 
+  const fixedHeadcount = minHeadcount;
+
   const buildFreshDraft = (): MehendiRsvpDraft =>
     isGeneric
-      ? createEmptyMehendiRsvpDraft('', 1, maxHeadcount)
+      ? createEmptyMehendiRsvpDraft('', fixedHeadcount, maxHeadcount)
       : buildInitialMehendiRsvpDraft(
           initialEntry,
           '',
-          resolvedDefaultHeadcount,
+          fixedHeadcount,
           minHeadcount,
           maxHeadcount
         );
@@ -84,26 +83,11 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const base = buildFreshDraft();
-    // For fixed-headcount legacy/single-name invites, lock rows to the fixed guest count
-    if (!canEditHeadcount) {
-      setDraft({
-        ...base,
-        headcount: minHeadcount,
-        guests: resizeGuestRsvpDrafts(base.guests, minHeadcount, maxHeadcount),
-      });
-    } else {
-      const safeCount = clampRsvpHeadcount(
-        base.headcount,
-        resolvedDefaultHeadcount,
-        minHeadcount,
-        maxHeadcount
-      );
-      setDraft({
-        ...base,
-        headcount: safeCount,
-        guests: resizeGuestRsvpDrafts(base.guests, safeCount, maxHeadcount),
-      });
-    }
+    setDraft({
+      ...base,
+      headcount: fixedHeadcount,
+      guests: resizeGuestRsvpDrafts(base.guests, fixedHeadcount, maxHeadcount),
+    });
     setLocalErrors([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -134,14 +118,7 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
   // Generic invites keep RSVP selections locked until the guest enters their name
   const fieldsLocked = isGeneric && draft.guestName.trim().length === 0;
 
-  const activeHeadcount = canEditHeadcount
-    ? clampRsvpHeadcount(
-        draft.headcount,
-        resolvedDefaultHeadcount,
-        minHeadcount,
-        maxHeadcount
-      )
-    : minHeadcount;
+  const activeHeadcount = fixedHeadcount;
 
   const activeGuests = resizeGuestRsvpDrafts(
     draft.guests,
@@ -186,24 +163,6 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
     });
   };
 
-  const handleAdjustHeadcount = (delta: number) => {
-    if (fieldsLocked || !canEditHeadcount) return;
-    setLocalErrors([]);
-    setDraft((cur) => {
-      const nextCount = clampRsvpHeadcount(
-        cur.headcount + delta,
-        resolvedDefaultHeadcount,
-        minHeadcount,
-        maxHeadcount
-      );
-      return {
-        ...cur,
-        headcount: nextCount,
-        guests: resizeGuestRsvpDrafts(cur.guests, nextCount, maxHeadcount),
-      };
-    });
-  };
-
   const handleGuestMehendiChange = (
     guestIndex: number,
     option: RsvpMehendiPreference
@@ -227,7 +186,7 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
     setDraft((cur) =>
       createEmptyMehendiRsvpDraft(
         cur.guestName,
-        resolvedDefaultHeadcount,
+        fixedHeadcount,
         maxHeadcount
       )
     );
@@ -248,9 +207,7 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
       {
         requireGuestName: isGeneric,
         allowEmptyAttendance: !isGeneric,
-        fixedHeadcount: canEditHeadcount ? undefined : activeHeadcount,
-        minHeadcount: canEditHeadcount ? minHeadcount : undefined,
-        maxHeadcount: canEditHeadcount ? maxHeadcount : undefined,
+        fixedHeadcount: activeHeadcount,
       }
     );
     if (!result.valid) {
@@ -343,85 +300,31 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
                 fieldsLocked ? 'opacity-50 select-none' : ''
               }`}
             >
-              {/* Headcount Counter — shown when configurable limit, With Family, or Generic Invite */}
-              {canEditHeadcount ? (
-                <div className="space-y-2">
-                  <div
-                    data-testid="mehendi-rsvp-headcount-controls"
-                    data-min-headcount={minHeadcount}
-                    data-max-headcount={maxHeadcount}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-[#E6D194] bg-[#FFFDF0] px-4 py-3"
-                  >
-                    <div>
-                      <p className="text-xs font-semibold text-[#4C373A]">
-                        Number of Guests
-                      </p>
-                      <p className="text-[11px] text-[#7A6265]">
-                        {isConfiguredLimit
-                          ? `Min ${minHeadcount} · Max ${maxHeadcount} ${maxHeadcount === 1 ? 'guest' : 'guests'} · let us know who is coming below`
-                          : !isGeneric && withFamily && minHeadcount > 1
-                            ? `Minimum ${minHeadcount} guests · let us know who is coming below`
-                            : 'Let us know who will be joining us below'}
-                      </p>
-                    </div>
-                    <div className="inline-flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={fieldsLocked || activeHeadcount <= minHeadcount}
-                        onClick={() => handleAdjustHeadcount(-1)}
-                        aria-label="Decrease guest count"
-                        data-testid="mehendi-rsvp-headcount-dec"
-                        className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#E6D194] bg-[#FFF9E2] text-[#4D0A14] hover:bg-[#F9E8AE] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                      >
-                        <Minus className="w-4 h-4" aria-hidden="true" />
-                      </button>
-                      <span
-                        data-testid="mehendi-rsvp-headcount-value"
-                        className="min-w-[2.25rem] text-center font-editorial text-2xl font-semibold text-[#4D0A14] tabular-nums"
-                      >
-                        {activeHeadcount}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={fieldsLocked || activeHeadcount >= maxHeadcount}
-                        onClick={() => handleAdjustHeadcount(1)}
-                        aria-label="Increase guest count"
-                        data-testid="mehendi-rsvp-headcount-inc"
-                        className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#E6D194] bg-[#FFF9E2] text-[#4D0A14] hover:bg-[#F9E8AE] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                      >
-                        <Plus className="w-4 h-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                  {!isGeneric && hasAnySelection && (
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={handleClearSelections}
-                        data-testid="mehendi-rsvp-clear"
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-[#7F1924] hover:bg-[#F9E8AE] transition-colors cursor-pointer"
-                      >
-                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                        Clear selections
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : (
+              {/* Fixed Headcount Display — headcount is set by the host and cannot be changed */}
+              <div className="space-y-2">
                 <div
                   data-testid="mehendi-rsvp-fixed-headcount-note"
-                  className="flex items-center justify-between gap-2 text-xs text-[#6B5457]"
+                  data-fixed-headcount={activeHeadcount}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[#E6D194] bg-[#FFFDF0] px-4 py-3"
                 >
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-semibold text-[#4C373A]">
-                      {isSingleGuest ? 'Your Response' : 'Guest Responses'}
-                    </span>
-                    <span className="tabular-nums text-[11px]">
-                      ({activeHeadcount}{' '}
-                      {activeHeadcount === 1 ? 'invited guest' : 'invited guests'})
-                    </span>
+                  <div>
+                    <p className="text-xs font-semibold text-[#4C373A]">
+                      Number of Guests
+                    </p>
+                    <p className="text-[11px] text-[#7A6265]">
+                      Fixed headcount for this invitation ({activeHeadcount}{' '}
+                      {activeHeadcount === 1 ? 'guest' : 'guests'})
+                    </p>
                   </div>
-                  {!isGeneric && hasAnySelection && (
+                  <span
+                    data-testid="mehendi-rsvp-headcount-value"
+                    className="min-w-[2.25rem] text-center font-editorial text-2xl font-semibold text-[#4D0A14] tabular-nums"
+                  >
+                    {activeHeadcount}
+                  </span>
+                </div>
+                {!isGeneric && hasAnySelection && (
+                  <div className="flex justify-end">
                     <button
                       type="button"
                       onClick={handleClearSelections}
@@ -431,9 +334,9 @@ export const MehendiRsvpModal: React.FC<MehendiRsvpModalProps> = ({
                       <RotateCcw className="w-3 h-3" aria-hidden="true" />
                       Clear
                     </button>
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
+              </div>
 
               {/* Per-Guest Coming / Not Coming & Conditional Mehendi Rows */}
               <div

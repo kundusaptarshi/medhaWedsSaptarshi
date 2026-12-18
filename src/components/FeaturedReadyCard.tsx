@@ -118,11 +118,9 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
               {'  ·  '}
               {invitedEvents
                 .map((ev) => {
-                  const limit = !isGeneric
-                    ? invitation.eventHeadcounts?.[ev.id]
-                    : undefined;
+                  const limit = invitation.eventHeadcounts?.[ev.id];
                   return typeof limit === 'number'
-                    ? `${ev.title} (Max ${limit})`
+                    ? `${ev.title} (Headcount ${limit})`
                     : ev.title;
                 })
                 .join('  ·  ')}

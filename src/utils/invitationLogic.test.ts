@@ -951,8 +951,8 @@ test('With Family invitations lock RSVP minimum headcount to the number of invit
   assert.equal(aboveMinValidation.entry?.guests.length, 4);
 });
 
-test('Studio event headcount visibility follows single-name, multi-name, With Family, and event rules', () => {
-  // Single name without family -> NEVER shown (backward compatible)
+test('Studio event headcount visibility is active in ALL cases when Mehendi/Cocktail is selected (single, multi, With Family, Generic)', () => {
+  // Single name without family + Mehendi/Cocktail -> SHOWN
   assert.equal(
     shouldShowEventHeadcountConfig({
       isGeneric: false,
@@ -960,7 +960,7 @@ test('Studio event headcount visibility follows single-name, multi-name, With Fa
       withFamily: false,
       selectedEventIds: ['mehendi-cocktail', 'wedding'],
     }),
-    false
+    true
   );
 
   // Multiple names with only non-Mehendi/Cocktail events -> NOT shown
@@ -974,15 +974,15 @@ test('Studio event headcount visibility follows single-name, multi-name, With Fa
     false
   );
 
-  // Generic invite -> NOT shown
+  // Generic invite + Mehendi/Cocktail -> SHOWN
   assert.equal(
     shouldShowEventHeadcountConfig({
       isGeneric: true,
-      guestNames: ['Rahul Sen', 'Priya Sen'],
-      withFamily: true,
+      guestNames: [],
+      withFamily: false,
       selectedEventIds: ['mehendi-cocktail'],
     }),
-    false
+    true
   );
 
   // Multiple individual names + Mehendi/Cocktail -> SHOWN
@@ -1018,22 +1018,47 @@ test('Studio event headcount visibility follows single-name, multi-name, With Fa
   );
 });
 
-test('Studio event headcount bounds enforce min 1, max = name count without family, and unbounded with family', () => {
-  // 3 names without family: min 1, max 3, default 3
+test('Studio event headcount defaults to name count (1 for generic) and persists positive headcounts up to 500 across all modes', () => {
+  // Single name without family: min 1, max null, default 1
+  const singleBounds = resolveStudioEventHeadcountBounds({
+    isGeneric: false,
+    guestNames: ['Ananya Roy'],
+    withFamily: false,
+  });
+  assert.equal(singleBounds.enabled, true);
+  assert.equal(singleBounds.min, 1);
+  assert.equal(singleBounds.max, null);
+  assert.equal(singleBounds.defaultValue, 1);
+
+  // 3 names without family: min 1, max null, default 3
   const multiBounds = resolveStudioEventHeadcountBounds({
+    isGeneric: false,
     guestNames: ['Rahul Sen', 'Priya Sen', 'Aarav Sen'],
     withFamily: false,
   });
   assert.equal(multiBounds.enabled, true);
   assert.equal(multiBounds.min, 1);
-  assert.equal(multiBounds.max, 3);
+  assert.equal(multiBounds.max, null);
   assert.equal(multiBounds.defaultValue, 3);
   assert.equal(clampStudioEventHeadcount(0, multiBounds), 1);
-  assert.equal(clampStudioEventHeadcount(5, multiBounds), 3);
+  assert.equal(clampStudioEventHeadcount(5, multiBounds), 5);
   assert.equal(clampStudioEventHeadcount(2, multiBounds), 2);
+  assert.equal(clampStudioEventHeadcount(900, multiBounds), 500);
 
-  // 1 name with family: min 1, max null (unbounded), default 1
+  // Generic invite: min 1, max null, default 1 (ignoring any draft guestNames)
+  const genericBounds = resolveStudioEventHeadcountBounds({
+    isGeneric: true,
+    guestNames: ['Ignored One', 'Ignored Two'],
+    withFamily: false,
+  });
+  assert.equal(genericBounds.enabled, true);
+  assert.equal(genericBounds.min, 1);
+  assert.equal(genericBounds.max, null);
+  assert.equal(genericBounds.defaultValue, 1);
+
+  // 1 name with family: min 1, max null, default 1
   const familyBounds = resolveStudioEventHeadcountBounds({
+    isGeneric: false,
     guestNames: ['Sourav Sen'],
     withFamily: true,
   });
@@ -1041,37 +1066,13 @@ test('Studio event headcount bounds enforce min 1, max = name count without fami
   assert.equal(familyBounds.min, 1);
   assert.equal(familyBounds.max, null);
   assert.equal(familyBounds.defaultValue, 1);
-  assert.equal(clampStudioEventHeadcount(0, familyBounds), 1);
   assert.equal(clampStudioEventHeadcount(45, familyBounds), 45);
   assert.equal(clampStudioEventHeadcount(150, familyBounds), 150);
 
-  // Independent Mehendi and Cocktail limits can differ on the same invitation
-  const independentSanitized = sanitizeEventHeadcounts(
-    { mehendi: '2', cocktail: '3', wedding: '5' },
-    {
-      isGeneric: false,
-      guestNames: ['Rahul Sen', 'Priya Sen', 'Aarav Sen'],
-      withFamily: false,
-      selectedEventIds: ['mehendi', 'cocktail', 'wedding'],
-    }
-  );
-  assert.deepEqual(independentSanitized, { mehendi: 2, cocktail: 3 });
-
-  const familyIndependent = sanitizeEventHeadcounts(
-    { mehendi: '5', cocktail: '35' },
-    {
-      isGeneric: false,
-      guestNames: ['Sourav Sen'],
-      withFamily: true,
-      selectedEventIds: ['mehendi', 'cocktail'],
-    }
-  );
-  assert.deepEqual(familyIndependent, { mehendi: 5, cocktail: 35 });
-
-  // Single-name non-family invite strips eventHeadcounts completely (backward compatible)
-  assert.equal(
+  // Single-name non-family invite persists configured headcount (e.g. 2 guests for an individual)
+  assert.deepEqual(
     sanitizeEventHeadcounts(
-      { 'mehendi-cocktail': 1 },
+      { 'mehendi-cocktail': '2' },
       {
         isGeneric: false,
         guestNames: ['Ananya Roy'],
@@ -1079,19 +1080,67 @@ test('Studio event headcount bounds enforce min 1, max = name count without fami
         selectedEventIds: ['mehendi-cocktail'],
       }
     ),
+    { 'mehendi-cocktail': 2 }
+  );
+
+  // Generic invite persists configured headcount (e.g. 3) and defaults to 1 when omitted
+  assert.deepEqual(
+    sanitizeEventHeadcounts(
+      { 'mehendi-cocktail': '3' },
+      {
+        isGeneric: true,
+        guestNames: [],
+        withFamily: false,
+        selectedEventIds: ['mehendi-cocktail'],
+      }
+    ),
+    { 'mehendi-cocktail': 3 }
+  );
+  assert.deepEqual(
+    sanitizeEventHeadcounts(undefined, {
+      isGeneric: true,
+      guestNames: [],
+      withFamily: false,
+      selectedEventIds: ['mehendi-cocktail'],
+    }),
+    { 'mehendi-cocktail': 1 }
+  );
+
+  // Non-configurable events only -> returns undefined
+  assert.equal(
+    sanitizeEventHeadcounts(
+      { 'mehendi-cocktail': '2' },
+      {
+        isGeneric: true,
+        guestNames: [],
+        withFamily: false,
+        selectedEventIds: ['wedding'],
+      }
+    ),
     undefined
   );
 
-  // validateInvitationDraft rejects out-of-range eventHeadcounts without family and accepts large values with family
-  const tooHighMulti = validateInvitationDraft(
+  // Independent Mehendi and Cocktail limits can differ on the same invitation
+  const independentSanitized = sanitizeEventHeadcounts(
+    { mehendi: '2', cocktail: '4', wedding: '5' },
+    {
+      isGeneric: false,
+      guestNames: ['Rahul Sen', 'Priya Sen', 'Aarav Sen'],
+      withFamily: false,
+      selectedEventIds: ['mehendi', 'cocktail', 'wedding'],
+    }
+  );
+  assert.deepEqual(independentSanitized, { mehendi: 2, cocktail: 4 });
+
+  // validateInvitationDraft allows setting headcounts above name count (up to 500) and rejects 0 or > 500
+  const higherThanNamesDraft = validateInvitationDraft(
     'bride',
     ['Rahul Sen', 'Priya Sen'],
     false,
     ['mehendi-cocktail'],
     { 'mehendi-cocktail': '3' }
   );
-  assert.equal(tooHighMulti.valid, false);
-  assert.ok(tooHighMulti.errors.some((e) => e.includes('cannot exceed 2')));
+  assert.equal(higherThanNamesDraft.valid, true);
 
   const zeroDraft = validateInvitationDraft(
     'bride',
@@ -1103,14 +1152,33 @@ test('Studio event headcount bounds enforce min 1, max = name count without fami
   assert.equal(zeroDraft.valid, false);
   assert.ok(zeroDraft.errors.some((e) => e.includes('at least 1')));
 
-  const largeFamilyDraft = validateInvitationDraft(
+  const overCapDraft = validateInvitationDraft(
     'groom',
     ['Sourav Sen'],
     true,
     ['mehendi-cocktail'],
-    { 'mehendi-cocktail': '40' }
+    { 'mehendi-cocktail': '501' }
   );
-  assert.equal(largeFamilyDraft.valid, true);
+  assert.equal(overCapDraft.valid, false);
+  assert.ok(overCapDraft.errors.some((e) => e.includes('cannot exceed 500')));
+
+  // validateGenericInvitationDraft validates generic headcounts too
+  const validGeneric = validateGenericInvitationDraft(
+    'bride',
+    'CollegeFriends',
+    ['mehendi-cocktail'],
+    { 'mehendi-cocktail': '4' }
+  );
+  assert.equal(validGeneric.valid, true);
+
+  const invalidGeneric = validateGenericInvitationDraft(
+    'bride',
+    'CollegeFriends',
+    ['mehendi-cocktail'],
+    { 'mehendi-cocktail': '0' }
+  );
+  assert.equal(invalidGeneric.valid, false);
+  assert.ok(invalidGeneric.errors.some((e) => e.includes('at least 1')));
 
   assert.equal(parseHeadcountInteger('25'), 25);
   assert.equal(parseHeadcountInteger('-3'), null);
@@ -1120,8 +1188,8 @@ test('Studio event headcount bounds enforce min 1, max = name count without fami
   );
 });
 
-test('RSVP enforces configured event headcount limits (min 1, max configured) and preserves legacy & single-name behavior', () => {
-  // Single-name without configured limit: fixed to 1 guest (unchanged)
+test('RSVP strictly locks headcount as fixed across ALL invitation types and reflects Studio-configured headcount', () => {
+  // Single-name without configured limit: fixed to 1 guest
   const singleBounds = resolveRsvpHeadcountBounds({
     isGeneric: false,
     withFamily: false,
@@ -1130,9 +1198,10 @@ test('RSVP enforces configured event headcount limits (min 1, max configured) an
   assert.equal(singleBounds.canEditHeadcount, false);
   assert.equal(singleBounds.minHeadcount, 1);
   assert.equal(singleBounds.maxHeadcount, 1);
+  assert.equal(singleBounds.defaultHeadcount, 1);
   assert.equal(singleBounds.isConfiguredLimit, false);
 
-  // Legacy multi-name without configured limit: unchanged fixed guest count
+  // Legacy multi-name without configured limit: fixed to guestCount (3)
   const legacyMultiBounds = resolveRsvpHeadcountBounds({
     isGeneric: false,
     withFamily: false,
@@ -1141,73 +1210,75 @@ test('RSVP enforces configured event headcount limits (min 1, max configured) an
   assert.equal(legacyMultiBounds.canEditHeadcount, false);
   assert.equal(legacyMultiBounds.minHeadcount, 3);
   assert.equal(legacyMultiBounds.maxHeadcount, 3);
+  assert.equal(legacyMultiBounds.defaultHeadcount, 3);
 
-  // Configured multi-name invite (3 names, Studio limit = 2): editable 1..2, default 2
+  // Configured multi-name invite (3 names, Studio headcount = 2): fixed to 2 (cannot edit)
   const configuredMultiBounds = resolveRsvpHeadcountBounds({
     isGeneric: false,
     withFamily: false,
     guestCount: 3,
     configuredMaxHeadcount: 2,
   });
-  assert.equal(configuredMultiBounds.canEditHeadcount, true);
-  assert.equal(configuredMultiBounds.minHeadcount, 1);
+  assert.equal(configuredMultiBounds.canEditHeadcount, false);
+  assert.equal(configuredMultiBounds.minHeadcount, 2);
   assert.equal(configuredMultiBounds.maxHeadcount, 2);
   assert.equal(configuredMultiBounds.defaultHeadcount, 2);
   assert.equal(configuredMultiBounds.isConfiguredLimit, true);
 
-  // Configured With Family invite with limit 25 (> legacy 20 cap): editable 1..25
+  // Configured With Family invite with headcount 25: fixed to 25 (cannot edit)
   const configuredFamilyBounds = resolveRsvpHeadcountBounds({
     isGeneric: false,
     withFamily: true,
     guestCount: 1,
     configuredMaxHeadcount: 25,
   });
-  assert.equal(configuredFamilyBounds.canEditHeadcount, true);
-  assert.equal(configuredFamilyBounds.minHeadcount, 1);
+  assert.equal(configuredFamilyBounds.canEditHeadcount, false);
+  assert.equal(configuredFamilyBounds.minHeadcount, 25);
   assert.equal(configuredFamilyBounds.maxHeadcount, 25);
-  assert.equal(configuredFamilyBounds.defaultHeadcount, 1);
+  assert.equal(configuredFamilyBounds.defaultHeadcount, 25);
+  assert.equal(configuredFamilyBounds.isConfiguredLimit, true);
 
-  // Validation rejects RSVP exceeding configured maxHeadcount
-  const exceedingDraft = validateMehendiRsvpDraft(
-    {
-      guestName: '',
-      headcount: 3,
-      guests: [
-        { attending: 'coming', mehendiPreference: 'wearing_mehendi' },
-        { attending: 'coming', mehendiPreference: 'wearing_mehendi' },
-        { attending: 'coming', mehendiPreference: 'not_wearing_mehendi' },
-      ],
-    },
-    {
-      requireGuestName: false,
-      allowEmptyAttendance: true,
-      minHeadcount: 1,
-      maxHeadcount: 2,
-    }
-  );
-  assert.equal(exceedingDraft.valid, false);
-  assert.ok(exceedingDraft.errors.some((e) => e.includes('maximum of 2')));
+  // Generic invite without configured headcount -> fixed to 1; with configured headcount 3 -> fixed to 3
+  const defaultGenericBounds = resolveRsvpHeadcountBounds({
+    isGeneric: true,
+    withFamily: false,
+    guestCount: 1,
+  });
+  assert.equal(defaultGenericBounds.canEditHeadcount, false);
+  assert.equal(defaultGenericBounds.minHeadcount, 1);
+  assert.equal(defaultGenericBounds.maxHeadcount, 1);
+  assert.equal(defaultGenericBounds.defaultHeadcount, 1);
+  assert.equal(defaultGenericBounds.isConfiguredLimit, false);
 
-  // Validation accepts RSVP of 1 guest when configured max is 2 (min remains 1)
-  const minOneDraft = validateMehendiRsvpDraft(
+  const configuredGenericBounds = resolveRsvpHeadcountBounds({
+    isGeneric: true,
+    withFamily: false,
+    guestCount: 1,
+    configuredMaxHeadcount: 3,
+  });
+  assert.equal(configuredGenericBounds.canEditHeadcount, false);
+  assert.equal(configuredGenericBounds.minHeadcount, 3);
+  assert.equal(configuredGenericBounds.maxHeadcount, 3);
+  assert.equal(configuredGenericBounds.defaultHeadcount, 3);
+  assert.equal(configuredGenericBounds.isConfiguredLimit, true);
+
+  // Validation rejects RSVP with wrong guest count when fixedHeadcount is enforced
+  const wrongCountDraft = validateMehendiRsvpDraft(
     {
       guestName: '',
       headcount: 1,
-      guests: [
-        { attending: 'coming', mehendiPreference: 'wearing_mehendi' },
-      ],
+      guests: [{ attending: 'coming', mehendiPreference: 'wearing_mehendi' }],
     },
     {
       requireGuestName: false,
       allowEmptyAttendance: true,
-      minHeadcount: 1,
-      maxHeadcount: 2,
+      fixedHeadcount: 2,
     }
   );
-  assert.equal(minOneDraft.valid, true);
-  assert.equal(minOneDraft.entry?.headcount, 1);
+  assert.equal(wrongCountDraft.valid, false);
+  assert.ok(wrongCountDraft.errors.some((e) => e.includes('Guest 2')));
 
-  // Validation & normalization preserve With Family RSVPs > 20 when configured max allows it
+  // Validation succeeds with exact fixed headcount (e.g. 25 guests)
   const twentyFiveGuests = Array.from({ length: 25 }, () => ({
     attending: 'coming' as const,
     mehendiPreference: 'not_wearing_mehendi' as const,
@@ -1221,15 +1292,14 @@ test('RSVP enforces configured event headcount limits (min 1, max configured) an
     {
       requireGuestName: false,
       allowEmptyAttendance: true,
-      minHeadcount: 1,
-      maxHeadcount: 25,
+      fixedHeadcount: 25,
     }
   );
   assert.equal(largeFamilyRsvp.valid, true);
   assert.equal(largeFamilyRsvp.entry?.guests.length, 25);
   assert.equal(normalizeMehendiRsvpEntry(largeFamilyRsvp.entry)?.guests.length, 25);
 
-  // buildMehendiRsvpRows carries configuredMaxHeadcount onto rows
+  // buildMehendiRsvpRows carries configuredMaxHeadcount onto both personal & generic rows
   const rows = buildMehendiRsvpRows([
     {
       slug: '48291736',
@@ -1244,9 +1314,43 @@ test('RSVP enforces configured event headcount limits (min 1, max configured) an
       createdAtMs: 1795070400000,
       updatedAtMs: 1795070400000,
     },
+    {
+      slug: 'college-generic-99',
+      isGeneric: true,
+      nickname: 'TMP_CollegeFriends',
+      side: 'groom',
+      guestNames: ['TMP_CollegeFriends'],
+      withFamily: false,
+      displayGuestName: 'TMP_CollegeFriends',
+      eventIds: ['mehendi-cocktail'],
+      eventHeadcounts: { 'mehendi-cocktail': 3 },
+      rsvp: null,
+      rsvps: [
+        {
+          id: 'gr_cfg_1',
+          guestName: 'Riya Ghosh',
+          attending: 'coming',
+          headcount: 3,
+          guests: [
+            { attending: 'coming', mehendiPreference: 'wearing_mehendi' },
+            { attending: 'coming', mehendiPreference: 'not_wearing_mehendi' },
+            { attending: 'not_coming', mehendiPreference: null },
+          ],
+          respondedAtMs: 1795075000000,
+        },
+      ],
+      createdBy: 'studio-host',
+      createdAtMs: 1795073000000,
+      updatedAtMs: 1795075000000,
+    },
   ]);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].configuredMaxHeadcount, 2);
+  assert.equal(rows.length, 2);
+  const personalRow = rows.find((r) => r.source === 'personal');
+  const genericRow = rows.find((r) => r.source === 'generic');
+  assert.equal(personalRow?.configuredMaxHeadcount, 2);
+  assert.equal(genericRow?.configuredMaxHeadcount, 3);
+  assert.equal(genericRow?.fixedGuestCount, 3);
 });
+
 
 

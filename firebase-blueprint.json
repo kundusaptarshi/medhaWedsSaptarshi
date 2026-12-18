@@ -23,7 +23,7 @@
         },
         "withFamily": {
           "type": "boolean",
-          "description": "Whether '& Family' is included for this invitation (determines editable vs fixed RSVP headcount)."
+          "description": "Whether '& Family' is included for this invitation (display and addressing option; RSVP headcount is fixed per invitation)."
         },
         "displayGuestName": {
           "type": "string",
@@ -44,7 +44,7 @@
         },
         "eventHeadcounts": {
           "type": "object",
-          "description": "Optional map of event-specific maximum RSVP headcounts configured in Studio (keys: mehendi-cocktail, mehendi, cocktail; values: integers >= 1, capped by guestNames.length when withFamily is false, unbounded when withFamily is true). Null or omitted for single-name non-family invites and generic invites."
+          "description": "Optional map of event-specific fixed RSVP headcounts configured in Studio (keys: mehendi-cocktail, mehendi, cocktail; integers 1..500; applies to all invitation types whenever Mehendi/Cocktail is selected, defaulting to guestNames.length for personalized invites or 1 for generic invites)."
         },
         "createdBy": {
           "type": "string",
@@ -144,7 +144,7 @@
         },
         "guests": {
           "type": "array",
-          "description": "Array (1 to 500 items, bounded by eventHeadcounts['mehendi-cocktail'] when configured, or 0 for legacy not_coming docs) of GuestRsvpPreference objects, each with its own attending flag and conditional mehendiPreference."
+          "description": "Array (1 to 500 items, fixed to eventHeadcounts['mehendi-cocktail'] when configured or default party size otherwise; 0 for legacy not_coming docs) of GuestRsvpPreference objects, each with its own attending flag and conditional mehendiPreference."
         }
       },
       "required": ["attending", "headcount", "guests"]
@@ -178,7 +178,7 @@
         },
         "guests": {
           "type": "array",
-          "description": "Array of GuestRsvpPreference objects (1 to 500 items, or 0 for legacy not_coming entries), each with its own attending flag and conditional mehendiPreference."
+          "description": "Array of GuestRsvpPreference objects (1 to 500 items, fixed to eventHeadcounts['mehendi-cocktail'] when configured or 1 otherwise; 0 for legacy not_coming entries), each with its own attending flag and conditional mehendiPreference."
         },
         "respondedAtMs": {
           "type": "integer",

@@ -48,10 +48,10 @@ export interface WeddingEventDetail {
   dressCode: string;
   /** Optional structured dress code breakdown. */
   dressCodeBreakdown?: DressCodeBreakdownItem[];
+  /** Optional follow-up note displayed on a new line beneath the dress code. */
+  dressCodeNote?: string;
   /** Optional structured event timings schedule displayed after Dress Code. */
   timings?: EventTimingItem[];
-  /** Optional list of venue rules displayed after Timings. */
-  venueRules?: string[];
   /** Portrait looping video URL for the event's vertical media frame. */
   videoSrc?: string;
   /** True for events whose location, directions link, and video depend on Bride's vs Groom's side. */
@@ -78,8 +78,8 @@ interface WeddingEventBaseConfig {
   durationHours: number;
   dressCode: string;
   dressCodeBreakdown?: DressCodeBreakdownItem[];
+  dressCodeNote?: string;
   timings?: EventTimingItem[];
-  venueRules?: string[];
   shared?: {
     venueName: string;
     venueAddress: string;
@@ -148,7 +148,7 @@ const WEDDING_EVENT_CONFIGS: Record<string, WeddingEventBaseConfig> = {
     startIso: '2027-02-07T16:30:00+05:30',
     durationHours: 6.5,
     dressCode:
-      'Women: Indo-western outfits, party-wear sarees, lehengas, or festive salwar suits. Men: Blazers, smart-casuals, semi-formals, or casual kurtas.',
+      'Women: Indo-western outfits, party-wear sarees, lehengas, or festive salwar suits. Men: Blazers, smart-casuals, semi-formals, or casual kurtas. Covered footwear is mandatory (as per venue rules)',
     dressCodeBreakdown: [
       {
         label: 'Women',
@@ -160,6 +160,7 @@ const WEDDING_EVENT_CONFIGS: Record<string, WeddingEventBaseConfig> = {
         details: 'Blazers, smart-casuals, semi-formals, or casual kurtas.',
       },
     ],
+    dressCodeNote: 'Covered footwear is mandatory (as per venue rules)',
     timings: [
       {
         time: '4:30 PM - 7:00 PM',
@@ -173,14 +174,6 @@ const WEDDING_EVENT_CONFIGS: Record<string, WeddingEventBaseConfig> = {
         time: '9:00 PM – 11:00 PM',
         activity: 'Dinner.',
       },
-    ],
-    venueRules: [
-      'Covered footwear is required for all guests.',
-      'The venue must be vacated by 11:30 PM.',
-      'Helmets and sharp objects are not permitted on the premises.',
-      'Any damage to venue property will be chargeable.',
-      'Extra cleaning due to sickness or vomiting will be chargeable.',
-      'Narcotic drugs and psychotropic substances are strictly prohibited.',
     ],
     shared: {
       ...FIVE_MAD_MEN_VENUE,
@@ -340,8 +333,8 @@ function materializeEventDetail(
         directionsDisabled: false,
         dressCode: config.dressCode,
         dressCodeBreakdown: config.dressCodeBreakdown,
+        dressCodeNote: config.dressCodeNote,
         timings: config.timings,
-        venueRules: config.venueRules,
         videoSrc: brideData.videoSrc,
         sideSpecific,
         resolvedSide: 'generic',
@@ -371,8 +364,8 @@ function materializeEventDetail(
       directionsDisabled: false,
       dressCode: config.dressCode,
       dressCodeBreakdown: config.dressCodeBreakdown,
+      dressCodeNote: config.dressCodeNote,
       timings: config.timings,
-      venueRules: config.venueRules,
       videoSrc: sideData.videoSrc,
       sideSpecific,
       resolvedSide: sideMode,
@@ -398,8 +391,8 @@ function materializeEventDetail(
     directionsDisabled: Boolean(shared.directionsDisabled || !shared.directionsUrl),
     dressCode: config.dressCode,
     dressCodeBreakdown: config.dressCodeBreakdown,
+    dressCodeNote: config.dressCodeNote,
     timings: config.timings,
-    venueRules: config.venueRules,
     videoSrc: shared.videoSrc,
     sideSpecific,
     resolvedSide: sideMode,

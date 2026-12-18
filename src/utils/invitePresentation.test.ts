@@ -123,20 +123,17 @@ test('getAllWeddingEventDetails resolves all 6 events in 2027 with Bride Haldi a
       details: 'Blazers, smart-casuals, semi-formals, or casual kurtas.',
     },
   ]);
+  assert.equal(
+    mehendi.dressCodeNote,
+    'Covered footwear is mandatory (as per venue rules)'
+  );
   assert.deepEqual(mehendi.timings, [
     { time: '4:30 PM - 7:00 PM', activity: 'Mehendi celebrations.' },
     { time: '7:00 PM – 9:00 PM', activity: 'Cocktails and DJ.' },
     { time: '9:00 PM – 11:00 PM', activity: 'Dinner.' },
   ]);
-  assert.deepEqual(mehendi.venueRules, [
-    'Covered footwear is required for all guests.',
-    'The venue must be vacated by 11:30 PM.',
-    'Helmets and sharp objects are not permitted on the premises.',
-    'Any damage to venue property will be chargeable.',
-    'Extra cleaning due to sickness or vomiting will be chargeable.',
-    'Narcotic drugs and psychotropic substances are strictly prohibited.',
-  ]);
-  assert.equal(brideEvents[3].venueRules, undefined);
+  assert.equal((mehendi as unknown as { venueRules?: unknown }).venueRules, undefined);
+  assert.equal(brideEvents[3].dressCodeNote, undefined);
 
   // Event 2: Aiburobhat (Bhattacharya Family House vs Sudhantar + strict single-person copy)
   const brideAiburo = brideEvents[1];

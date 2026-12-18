@@ -79,7 +79,8 @@ test('firestore.rules validates TMP_ generic nickname, rsvps array, and protects
     rulesSource,
     /affectedKeys\(\)\.hasOnly\(\[\s*'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'nickname', 'eventHeadcounts', 'updatedAt'\s*\]\)/
   );
-  assert.match(rulesSource, /function isValidEventHeadcountValue\(val, withFamily, guestNamesSize\)/);
+  assert.match(rulesSource, /function isValidEventHeadcountValue\(val\)/);
+  assert.match(rulesSource, /val >= 1 &&[\s\S]*val <= 500/);
   assert.match(rulesSource, /function isValidEventHeadcounts\(data\)/);
   assert.match(
     rulesSource,
@@ -88,7 +89,12 @@ test('firestore.rules validates TMP_ generic nickname, rsvps array, and protects
   assert.match(rulesSource, /function respectsConfiguredMehendiHeadcount\(rsvp\)/);
   assert.match(
     rulesSource,
-    /rsvp\.byEvent\['mehendi-cocktail'\]\.guests\.size\(\) <= existing\(\)\.eventHeadcounts\['mehendi-cocktail'\]/
+    /rsvp\.byEvent\['mehendi-cocktail'\]\.guests\.size\(\) == existing\(\)\.eventHeadcounts\['mehendi-cocktail'\]/
+  );
+  assert.match(rulesSource, /function respectsConfiguredGenericHeadcount\(entry\)/);
+  assert.match(
+    rulesSource,
+    /entry\.guests\.size\(\) == existing\(\)\.eventHeadcounts\['mehendi-cocktail'\]/
   );
   assert.match(rulesSource, /affectedKeys\(\)\.hasOnly\(\['rsvp', 'updatedAt'\]\)/);
   const listMatches = rulesSource.match(/allow list:[^;]+;/g) ?? [];
