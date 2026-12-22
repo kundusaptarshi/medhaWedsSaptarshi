@@ -11,8 +11,7 @@ import { GramophoneIcon } from './InviteIllustrations';
  * once provided. While null, a gentle ambient acoustic chord progression plays via
  * Web Audio API so autoplay, mute, and unmute work seamlessly with zero 404 requests.
  */
-const WEDDING_MUSIC_SRC: string | null =
-  '/assets/aistudio/Website__1__7a6f43ef.mp3';
+const WEDDING_MUSIC_SRC: string | null = '/assets/wedding_music.mp3';
 
 interface AmbientEngine {
   start: () => Promise<boolean>;

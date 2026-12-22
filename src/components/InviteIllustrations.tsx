@@ -1,14 +1,23 @@
 import React from 'react';
 import sealLogoInlineSrc from '../assets/wedding_logo_seal.webp?inline';
+import riyanWelcomeInlineSrc from '../assets/riyan_welcome.webp?inline';
+import pihuWelcomeInlineSrc from '../assets/pihu_welcome.webp?inline';
+import groomFigureInlineSrc from '../assets/groom_figure.webp?inline';
+import brideFigureInlineSrc from '../assets/bride_figure.webp?inline';
+import familyPortraitInlineSrc from '../assets/family_portrait.webp?inline';
 
-// Retain a module-level pre-decoded Image instance so the inline WebP logo is
-// guaranteed ready in browser image memory before the wax seal's very first paint.
+export { sealLogoInlineSrc };
+
+// Retain module-level pre-decoded Image instances so all inline WebP artwork
+// (wax seal monogram, hero welcome figures, couple portraits, and family portrait)
+// stays warm in browser bitmap memory for instant 0ms paint with zero network wait.
 let preloadedSealLogoImg: HTMLImageElement | null = null;
 let sealLogoDecodePromise: Promise<void> | null = null;
+const retainedInlineImages: HTMLImageElement[] = [];
 
 if (typeof window !== 'undefined') {
   const img = new window.Image();
-  img.decoding = 'sync';
+  img.decoding = 'async';
   img.src = sealLogoInlineSrc;
   preloadedSealLogoImg = img;
   sealLogoDecodePromise =
@@ -22,6 +31,22 @@ if (typeof window !== 'undefined') {
             img.onerror = () => resolve();
           }
         });
+
+  for (const dataUri of [
+    riyanWelcomeInlineSrc,
+    pihuWelcomeInlineSrc,
+    groomFigureInlineSrc,
+    brideFigureInlineSrc,
+    familyPortraitInlineSrc,
+  ]) {
+    const pre = new window.Image();
+    pre.decoding = 'async';
+    pre.src = dataUri;
+    retainedInlineImages.push(pre);
+    if (typeof pre.decode === 'function') {
+      pre.decode().catch(() => {});
+    }
+  }
 }
 
 /**
@@ -659,8 +684,8 @@ export const EventMedallionIllustration: React.FC<{
   );
 };
 
-const DEFAULT_GROOM_FIGURE_SRC = '/assets/aistudio/IMG_5337_69da38d3.png';
-const DEFAULT_BRIDE_FIGURE_SRC = '/assets/aistudio/IMG_5338_ef8e9903.png';
+const DEFAULT_GROOM_FIGURE_SRC = groomFigureInlineSrc;
+const DEFAULT_BRIDE_FIGURE_SRC = brideFigureInlineSrc;
 
 interface CoupleSideFigureProps {
   side: 'groom' | 'bride';
@@ -1051,8 +1076,8 @@ export const SacredYagyaBonfire: React.FC<{
   );
 };
 
-export const RIYAN_WELCOME_FIGURE_SRC = '/assets/aistudio/IMG_5349_a1c8a53a.png';
-export const PIHU_WELCOME_FIGURE_SRC = '/assets/aistudio/IMG_5348_37621313.png';
+export const RIYAN_WELCOME_FIGURE_SRC = riyanWelcomeInlineSrc;
+export const PIHU_WELCOME_FIGURE_SRC = pihuWelcomeInlineSrc;
 
 interface HeroWelcomeFigureProps {
   side: 'left' | 'right';
@@ -1178,7 +1203,7 @@ export const HeroWelcomeFigure: React.FC<HeroWelcomeFigureProps> = ({
   );
 };
 
-export const FAMILY_PORTRAIT_SRC = '/assets/aistudio/IMG_5377_ddd1c773.png';
+export const FAMILY_PORTRAIT_SRC = familyPortraitInlineSrc;
 
 /**
  * Illustrated family portrait of the Bhattacharya and Kundu families,
