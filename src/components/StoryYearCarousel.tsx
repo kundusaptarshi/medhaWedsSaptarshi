@@ -151,9 +151,6 @@ export const StoryYearCarousel: React.FC<StoryYearCarouselProps> = ({
                         src={slide.imageSrc}
                         alt={slide.alt}
                         referrerPolicy="no-referrer"
-                        loading="eager"
-                        decoding="sync"
-                        fetchPriority={idx === 0 ? 'high' : 'auto'}
                         draggable={false}
                         onError={() =>
                           setFailedImages((prev) => ({

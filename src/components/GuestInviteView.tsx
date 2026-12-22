@@ -91,10 +91,7 @@ import {
 import {
   CornerBracket,
   CoupleSideFigure,
-  DEFAULT_BRIDE_FIGURE_SRC,
-  DEFAULT_GROOM_FIGURE_SRC,
   ensureSealLogoDecoded,
-  FAMILY_PORTRAIT_SRC,
   FallingPetals,
   FamilyPortraitFigure,
   HeroWelcomeFigure,
@@ -103,8 +100,6 @@ import {
   RIYAN_WELCOME_FIGURE_SRC,
   SacredYagyaBonfire,
 } from './InviteIllustrations';
-import { preloadInviteImages } from '../utils/inviteImagePreloader';
-import { STORY_CAROUSEL_SLIDES } from '../utils/storyCarousel';
 import { MehendiRsvpModal } from './MehendiRsvpModal';
 import { RevealFromSide } from './ScrollReveal';
 import { StoryYearCarousel } from './StoryYearCarousel';
@@ -180,39 +175,12 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     [invitedEventIds, activeSide]
   );
 
-  // Proactively preload & decode all invitation images FIRST (so hero figures,
-  // couple portraits, family portrait, and carousel photos paint instantly),
-  // then warm celebration videos into the shared RAM Blob cache once priority
-  // images have settled (or safety timeout elapses).
-  const imagePreloadPromiseRef = useRef<Promise<void> | null>(null);
-  if (imagePreloadPromiseRef.current === null && typeof window !== 'undefined') {
-    const carouselUrls = STORY_CAROUSEL_SLIDES.map((slide) => slide.imageSrc);
-    imagePreloadPromiseRef.current = preloadInviteImages(
-      [
-        RIYAN_WELCOME_FIGURE_SRC,
-        PIHU_WELCOME_FIGURE_SRC,
-        DEFAULT_GROOM_FIGURE_SRC,
-        DEFAULT_BRIDE_FIGURE_SRC,
-        FAMILY_PORTRAIT_SRC,
-        carouselUrls[0],
-      ],
-      carouselUrls.slice(1),
-      { maxWaitMs: 2000 }
-    );
-  }
-
+  // Proactively warm all invited celebration videos into the shared RAM Blob cache
+  // as soon as the invitation's events are known (while the guest is on Curtain/Hero).
   useEffect(() => {
     if (eventDetails.length === 0) return;
-    let cancelled = false;
     const allUrls = collectInviteVideoUrls(eventDetails);
-    const gate = imagePreloadPromiseRef.current ?? Promise.resolve();
-    void gate.then(() => {
-      if (cancelled) return;
-      eventVideoCache.preload(allUrls, { concurrency: 2 });
-    });
-    return () => {
-      cancelled = true;
-    };
+    eventVideoCache.preload(allUrls, { concurrency: 3 });
   }, [eventDetails]);
   const [isMobileDevice, setIsMobileDevice] = useState<boolean>(() =>
     detectBrowserMobileDevice()
@@ -465,6 +433,12 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
         search: resolvedSearch,
         invitationSide: initialStudioInvitation.side,
       });
+      eventVideoCache.preload(
+        collectInviteVideoUrls(
+          resolveEventDetails(initialStudioInvitation.eventIds, effectiveMode)
+        ),
+        { concurrency: 3 }
+      );
       setActiveSide(effectiveMode);
       setInvitation(initialStudioInvitation);
       setInvitedEventIds(initialStudioInvitation.eventIds);
@@ -490,6 +464,13 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
           search: resolvedSearch,
           invitationSide: result.invitation.side,
         });
+        // Start warming the invited celebration videos immediately before React commits
+        eventVideoCache.preload(
+          collectInviteVideoUrls(
+            resolveEventDetails(result.invitation.eventIds, effectiveMode)
+          ),
+          { concurrency: 3 }
+        );
         setActiveSide(effectiveMode);
         setInvitation(result.invitation);
         setInvitedEventIds(result.invitation.eventIds);

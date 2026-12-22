@@ -1,10 +1,6 @@
 import React, { useEffect } from 'react';
 import { AlpanaDivider, AlpanaMandala } from './AlpanaOrnaments';
-import {
-  CornerBracket,
-  LotusEmblem,
-  sealLogoInlineSrc,
-} from './InviteIllustrations';
+import { CornerBracket, LotusEmblem } from './InviteIllustrations';
 
 export const INVITATION_PAGE_TITLE = 'Wedding Invitation - Medha Weds Saptarshi';
 
@@ -61,14 +57,9 @@ export const InvalidInviteScreen: React.FC<InvalidInviteScreenProps> = ({
 
       <div className="relative z-10 max-w-md w-full rounded-2xl border border-[#DFBE7B]/35 bg-[#3A070E]/75 backdrop-blur-xs px-7 py-9 sm:px-9 sm:py-11 text-center shadow-[0_24px_60px_rgba(16,2,5,0.45)]">
         <img
-          src={sealLogoInlineSrc}
+          src="/assets/aistudio/wedding_logo_seal.png"
           alt="Medha & Saptarshi Wedding Monogram"
-          width={340}
-          height={340}
-          loading="eager"
-          decoding="sync"
-          fetchPriority="high"
-          className="w-24 h-24 sm:w-28 sm:h-28 mx-auto rounded-full object-contain bg-[#4D0A14] p-2 shadow-[0_10px_28px_rgba(16,2,5,0.45)]"
+          className="w-24 h-24 sm:w-28 sm:h-28 mx-auto rounded-full object-cover shadow-[0_10px_28px_rgba(16,2,5,0.45)]"
         />
         <LotusEmblem className="w-10 h-6 mx-auto mt-5 text-[#DFBE7B]" />
         <p className="mt-3 text-[11px] font-medium tracking-[0.28em] uppercase text-[#DFBE7B]">
