@@ -140,7 +140,7 @@ function StudioDashboard() {
     const timer = window.setTimeout(() => {
       eventVideoCache.preload(
         collectInviteVideoUrls(ALL_WEDDING_EVENT_DETAILS),
-        { concurrency: 2 }
+        { concurrency: 6 }
       );
     }, 500);
     return () => window.clearTimeout(timer);

@@ -379,5 +379,5 @@ export function createVideoAssetCache(
 
 /** Shared SPA-lifetime event video cache so newly created & previewed invites play instantly from RAM. */
 export const eventVideoCache: VideoAssetCache = createVideoAssetCache({
-  defaultConcurrency: 3,
+  defaultConcurrency: 6,
 });

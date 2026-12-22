@@ -8,6 +8,7 @@ import {
   type StoryCarouselSlide,
   wrapSlideIndex,
 } from '../utils/storyCarousel';
+import { resolveStoryPhotoDisplaySrc } from '../utils/storyInlinePhotos';
 import { CornerBracket, LotusEmblem } from './InviteIllustrations';
 
 interface StoryYearCarouselProps {
@@ -148,7 +149,7 @@ export const StoryYearCarousel: React.FC<StoryYearCarouselProps> = ({
                   {showPhoto && slide.imageSrc ? (
                     <>
                       <img
-                        src={slide.imageSrc}
+                        src={resolveStoryPhotoDisplaySrc(slide.imageSrc) ?? slide.imageSrc}
                         alt={slide.alt}
                         referrerPolicy="no-referrer"
                         loading="eager"

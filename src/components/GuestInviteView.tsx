@@ -175,12 +175,21 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     [invitedEventIds, activeSide]
   );
 
-  // Proactively warm all invited celebration videos into the shared RAM Blob cache
-  // as soon as the invitation's events are known (while the guest is on Curtain/Hero).
+  // Proactively warm ALL celebration videos into the shared RAM Blob cache immediately
+  // on mount (even before Firestore returns) with concurrency 6 so every event video is
+  // already decoded and ready before the guest scrolls past the curtain & hero.
+  useEffect(() => {
+    const allCanonicalUrls = collectInviteVideoUrls(ALL_WEDDING_EVENT_DETAILS);
+    eventVideoCache.preload(allCanonicalUrls, { concurrency: 6 });
+  }, []);
+
   useEffect(() => {
     if (eventDetails.length === 0) return;
-    const allUrls = collectInviteVideoUrls(eventDetails);
-    eventVideoCache.preload(allUrls, { concurrency: 3 });
+    const invitedUrls = collectInviteVideoUrls(eventDetails);
+    eventVideoCache.preload(invitedUrls, {
+      priorityUrls: invitedUrls,
+      concurrency: 6,
+    });
   }, [eventDetails]);
   const [isMobileDevice, setIsMobileDevice] = useState<boolean>(() =>
     detectBrowserMobileDevice()
@@ -437,7 +446,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
         collectInviteVideoUrls(
           resolveEventDetails(initialStudioInvitation.eventIds, effectiveMode)
         ),
-        { concurrency: 3 }
+        { concurrency: 6 }
       );
       setActiveSide(effectiveMode);
       setInvitation(initialStudioInvitation);
@@ -469,7 +478,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
           collectInviteVideoUrls(
             resolveEventDetails(result.invitation.eventIds, effectiveMode)
           ),
-          { concurrency: 3 }
+          { concurrency: 6 }
         );
         setActiveSide(effectiveMode);
         setInvitation(result.invitation);

@@ -4,6 +4,7 @@ import {
   eventVideoCache,
   isVideoElementReady,
 } from '../utils/eventVideoCache';
+import { getEventVideoPoster } from '../utils/eventVideoPosters';
 import { getEventMediaConfig } from '../utils/invitePresentation';
 import { CornerBracket, EventMedallionIllustration } from './InviteIllustrations';
 
@@ -20,7 +21,7 @@ interface EventVerticalMediaFrameProps {
   compact?: boolean;
 }
 
-const ACTIVE_BLOB_FALLBACK_TIMEOUT_MS = 900;
+const ACTIVE_BLOB_FALLBACK_TIMEOUT_MS = 3500;
 const MAX_DIRECT_RETRY_ATTEMPTS = 3;
 
 /**
@@ -51,6 +52,7 @@ export const EventVerticalMediaFrame: React.FC<EventVerticalMediaFrameProps> = (
     videoSrc: videoSrcOverride ?? event.videoSrc,
   });
   const canonicalSrc = media.videoSrc;
+  const posterSrc = getEventVideoPoster(canonicalSrc);
 
   // Synchronously read from the in-memory Blob cache on first render for 0ms display
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(() =>
@@ -293,60 +295,76 @@ export const EventVerticalMediaFrame: React.FC<EventVerticalMediaFrameProps> = (
             compact ? 'rounded-[11.5px]' : 'rounded-[14.5px]'
           } overflow-hidden bg-[radial-gradient(circle_at_50%_42%,#74111D_0%,#4D0A14_65%,#34060D_100%)]`}
         >
-          {/* Royal Maroon Cultural Medallion Backdrop (shown only if video is unavailable or still decoding) */}
-          <div
-            aria-hidden={isVideoReady ? 'true' : undefined}
-            className={`absolute inset-0 flex items-center justify-center ${
-              compact ? 'p-2.5' : 'p-4'
-            } transition-opacity duration-200 ${
-              isVideoReady ? 'opacity-0 pointer-events-none' : 'opacity-100'
-            }`}
-          >
-            <div
+          {/* Instant artwork poster frame matching the event video (eliminates placeholder flash completely) */}
+          {media.hasVideo && posterSrc ? (
+            <img
+              src={posterSrc}
+              alt=""
               aria-hidden="true"
-              className={`pointer-events-none absolute ${
-                compact ? 'inset-1.5 rounded-[8px]' : 'inset-2.5 rounded-[10px]'
-              } border border-[#DFBE7B]/35`}
-            >
-              <CornerBracket
-                position="tl"
-                className={`${compact ? 'w-3.5 h-3.5' : 'w-5 h-5'} text-[#DFBE7B]/80 absolute -top-0.5 -left-0.5`}
-              />
-              <CornerBracket
-                position="tr"
-                className={`${compact ? 'w-3.5 h-3.5' : 'w-5 h-5'} text-[#DFBE7B]/80 absolute -top-0.5 -right-0.5`}
-              />
-              <CornerBracket
-                position="bl"
-                className={`${compact ? 'w-3.5 h-3.5' : 'w-5 h-5'} text-[#DFBE7B]/80 absolute -bottom-0.5 -left-0.5`}
-              />
-              <CornerBracket
-                position="br"
-                className={`${compact ? 'w-3.5 h-3.5' : 'w-5 h-5'} text-[#DFBE7B]/80 absolute -bottom-0.5 -right-0.5`}
-              />
-            </div>
-
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-4 rounded-full bg-[radial-gradient(circle,rgba(253,243,208,0.22)_0%,rgba(223,190,123,0.08)_52%,transparent_74%)]"
+              loading="eager"
+              decoding="async"
+              draggable={false}
+              className={`absolute inset-0 w-full h-full object-cover pointer-events-none select-none transition-opacity duration-200 ${
+                isVideoReady ? 'opacity-0' : 'opacity-100'
+              }`}
             />
-
+          ) : (
+            /* Royal Maroon Cultural Medallion Backdrop (used only when an event has no video) */
             <div
-              className={`relative z-10 ${
-                compact ? 'w-[76%] max-w-[108px]' : 'w-[78%] max-w-[152px]'
-              } aspect-square flex items-center justify-center`}
+              aria-hidden={isVideoReady ? 'true' : undefined}
+              className={`absolute inset-0 flex items-center justify-center ${
+                compact ? 'p-2.5' : 'p-4'
+              } transition-opacity duration-200 ${
+                isVideoReady ? 'opacity-0 pointer-events-none' : 'opacity-100'
+              }`}
             >
-              <EventMedallionIllustration
-                eventId={event.id}
-                className="w-full h-full"
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute ${
+                  compact ? 'inset-1.5 rounded-[8px]' : 'inset-2.5 rounded-[10px]'
+                } border border-[#DFBE7B]/35`}
+              >
+                <CornerBracket
+                  position="tl"
+                  className={`${compact ? 'w-3.5 h-3.5' : 'w-5 h-5'} text-[#DFBE7B]/80 absolute -top-0.5 -left-0.5`}
+                />
+                <CornerBracket
+                  position="tr"
+                  className={`${compact ? 'w-3.5 h-3.5' : 'w-5 h-5'} text-[#DFBE7B]/80 absolute -top-0.5 -right-0.5`}
+                />
+                <CornerBracket
+                  position="bl"
+                  className={`${compact ? 'w-3.5 h-3.5' : 'w-5 h-5'} text-[#DFBE7B]/80 absolute -bottom-0.5 -left-0.5`}
+                />
+                <CornerBracket
+                  position="br"
+                  className={`${compact ? 'w-3.5 h-3.5' : 'w-5 h-5'} text-[#DFBE7B]/80 absolute -bottom-0.5 -right-0.5`}
+                />
+              </div>
+
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-4 rounded-full bg-[radial-gradient(circle,rgba(253,243,208,0.22)_0%,rgba(223,190,123,0.08)_52%,transparent_74%)]"
               />
+
+              <div
+                className={`relative z-10 ${
+                  compact ? 'w-[76%] max-w-[108px]' : 'w-[78%] max-w-[152px]'
+                } aspect-square flex items-center justify-center`}
+              >
+                <EventMedallionIllustration
+                  eventId={event.id}
+                  className="w-full h-full"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           {media.hasVideo && canonicalSrc && (
             <video
               ref={videoRef}
               src={resolvedSrc ?? undefined}
+              poster={posterSrc ?? undefined}
               autoPlay={isActive && media.autoPlay}
               loop={media.loop}
               muted={media.muted}
