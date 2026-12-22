@@ -1,5 +1,12 @@
 import React from 'react';
 import sealLogoInlineSrc from '../assets/wedding_logo_seal.webp?inline';
+import riyanWelcomeWebpSrc from '../assets/riyan_welcome.webp';
+import pihuWelcomeWebpSrc from '../assets/pihu_welcome.webp';
+import groomFigureWebpSrc from '../assets/groom_figure.webp';
+import brideFigureWebpSrc from '../assets/bride_figure.webp';
+import familyPortraitWebpSrc from '../assets/family_portrait.webp';
+
+export { sealLogoInlineSrc };
 
 // Retain a module-level pre-decoded Image instance so the inline WebP logo is
 // guaranteed ready in browser image memory before the wax seal's very first paint.
@@ -659,8 +666,8 @@ export const EventMedallionIllustration: React.FC<{
   );
 };
 
-const DEFAULT_GROOM_FIGURE_SRC = '/assets/aistudio/IMG_5337_69da38d3.png';
-const DEFAULT_BRIDE_FIGURE_SRC = '/assets/aistudio/IMG_5338_ef8e9903.png';
+export const DEFAULT_GROOM_FIGURE_SRC = groomFigureWebpSrc;
+export const DEFAULT_BRIDE_FIGURE_SRC = brideFigureWebpSrc;
 
 interface CoupleSideFigureProps {
   side: 'groom' | 'bride';
@@ -768,7 +775,8 @@ export const CoupleSideFigure: React.FC<CoupleSideFigureProps> = ({
               alt={`${name} (${isGroom ? 'The Groom' : 'The Bride'})`}
               referrerPolicy="no-referrer"
               loading="eager"
-              decoding="async"
+              decoding="sync"
+              fetchPriority="high"
               draggable={false}
               className={`${
                 isGroom ? 'h-full' : 'h-[91%]'
@@ -1051,8 +1059,8 @@ export const SacredYagyaBonfire: React.FC<{
   );
 };
 
-export const RIYAN_WELCOME_FIGURE_SRC = '/assets/aistudio/IMG_5349_a1c8a53a.png';
-export const PIHU_WELCOME_FIGURE_SRC = '/assets/aistudio/IMG_5348_37621313.png';
+export const RIYAN_WELCOME_FIGURE_SRC = riyanWelcomeWebpSrc;
+export const PIHU_WELCOME_FIGURE_SRC = pihuWelcomeWebpSrc;
 
 interface HeroWelcomeFigureProps {
   side: 'left' | 'right';
@@ -1158,7 +1166,8 @@ export const HeroWelcomeFigure: React.FC<HeroWelcomeFigureProps> = ({
               alt={`${name} (${roleLabel}) welcoming guests with namastey`}
               referrerPolicy="no-referrer"
               loading="eager"
-              decoding="async"
+              decoding="sync"
+              fetchPriority="high"
               draggable={false}
               className="w-full h-full object-contain object-bottom origin-bottom drop-shadow-[0_10px_18px_rgba(24,3,7,0.45)] transition-transform duration-500 ease-out group-hover:scale-[1.04]"
             />
@@ -1178,7 +1187,7 @@ export const HeroWelcomeFigure: React.FC<HeroWelcomeFigureProps> = ({
   );
 };
 
-export const FAMILY_PORTRAIT_SRC = '/assets/aistudio/IMG_5377_ddd1c773.png';
+export const FAMILY_PORTRAIT_SRC = familyPortraitWebpSrc;
 
 /**
  * Illustrated family portrait of the Bhattacharya and Kundu families,
@@ -1241,7 +1250,7 @@ export const FamilyPortraitFigure: React.FC<{ animate?: boolean }> = ({
         src={FAMILY_PORTRAIT_SRC}
         alt="The Bhattacharya and Kundu Family"
         loading="eager"
-        decoding="async"
+        decoding="sync"
         draggable={false}
         className="w-auto max-w-full max-h-[270px] sm:max-h-[345px] lg:max-h-[370px] [@media(max-height:830px)]:max-h-[255px] [@media(max-height:740px)]:max-h-[225px] [@media(max-height:700px)]:max-h-[152px] [@media(max-width:767px)_and_(max-height:700px)]:max-h-[114px] h-[clamp(165px,30vh,270px)] sm:h-[clamp(205px,33vh,350px)] [@media(max-height:830px)]:h-[clamp(185px,30vh,255px)] [@media(max-height:740px)]:h-[clamp(145px,27vh,225px)] [@media(max-height:700px)]:h-[clamp(124px,22vh,152px)] [@media(max-width:767px)_and_(max-height:700px)]:h-[114px] object-contain object-bottom drop-shadow-[0_12px_22px_rgba(77,10,20,0.16)] transition-transform duration-700 ease-out group-hover:scale-[1.02]"
       />

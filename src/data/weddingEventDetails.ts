@@ -142,7 +142,7 @@ const WEDDING_EVENT_CONFIGS: Record<string, WeddingEventBaseConfig> = {
     tabTitle: 'Mehendi & Cocktail',
     subtitle: 'Henna, clinking glasses & festive adda',
     description:
-      'From delicate alpona-inspired henna to clinking glasses and adda—this is where tradition meets the party. Come get your hands painted, bring your best dance moves, and help us kick off the biye celebrations in style!',
+      "Beautiful henna, clinking glasses, endless adda and laughter—let's celebrate tradition with a touch of festivity! Join us to kick off the biye celebrations in style!",
     dateLabel: '07/02/2027',
     timeLabel: '4:30 PM onwards',
     startIso: '2027-02-07T16:30:00+05:30',
