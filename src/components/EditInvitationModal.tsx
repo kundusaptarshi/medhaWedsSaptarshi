@@ -6,6 +6,7 @@ import {
   BLUEPRINT_LIMITS,
   buildBrandedDisplayPath,
   clampStudioEventHeadcount,
+  formatGenericAddressedName,
   formatGenericNickname,
   formatGuestDisplayName,
   GENERIC_NICKNAME_PREFIX,
@@ -32,7 +33,8 @@ interface EditInvitationModalProps {
     withFamily: boolean,
     eventIds: string[],
     genericNickname?: string,
-    eventHeadcounts?: Record<string, string>
+    eventHeadcounts?: Record<string, string>,
+    genericDisplayName?: string
   ) => Promise<void>;
 }
 
@@ -46,6 +48,7 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
   const [side, setSide] = useState<GuestSide>('bride');
   const [guestNames, setGuestNames] = useState<string[]>(['']);
   const [genericNickname, setGenericNickname] = useState('');
+  const [genericDisplayName, setGenericDisplayName] = useState('');
   const [withFamily, setWithFamily] = useState(false);
   const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
   const [eventHeadcounts, setEventHeadcounts] = useState<Record<string, string>>(
@@ -76,10 +79,12 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
       setGenericNickname(
         stripGenericNicknamePrefix(getGenericTrackingLabel(invitation))
       );
+      setGenericDisplayName(invitation.publicDisplayName ?? '');
       setGuestNames(['']);
-      setWithFamily(false);
+      setWithFamily(Boolean(invitation.withFamily));
     } else {
       setGenericNickname('');
+      setGenericDisplayName('');
       const initialNames =
         invitation.guestNames.length > 0
           ? [...invitation.guestNames]
@@ -110,11 +115,16 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
     }
     if (configurableIds.length === 0) return;
 
+    if (!bounds.enabled) {
+      touchedHeadcountEventsRef.current = {};
+    }
+
     setEventHeadcounts((prev) => {
       let changed = false;
       const next = { ...prev };
       for (const eventId of configurableIds) {
-        const isTouched = Boolean(touchedHeadcountEventsRef.current[eventId]);
+        const isTouched =
+          bounds.enabled && Boolean(touchedHeadcountEventsRef.current[eventId]);
         const currentRaw = prev[eventId];
         if (!isTouched || currentRaw === undefined) {
           const target = String(bounds.defaultValue);
@@ -145,6 +155,9 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
     events.length > 0 && events.every((ev) => selectedEventIds.includes(ev.id));
   const formattedPreview = !isGeneric
     ? formatGuestDisplayName(guestNames, withFamily)
+    : '';
+  const formattedGenericPreview = isGeneric
+    ? formatGenericAddressedName(genericDisplayName, withFamily)
     : '';
   const formattedTrackingNickname = isGeneric
     ? formatGenericNickname(genericNickname)
@@ -233,7 +246,9 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
         side,
         genericNickname,
         validEventIds,
-        eventHeadcounts
+        eventHeadcounts,
+        genericDisplayName,
+        withFamily
       );
       if (!validation.valid) {
         setValidationErrors(validation.errors);
@@ -245,10 +260,11 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
           invitation.slug,
           side,
           [],
-          false,
+          withFamily,
           validEventIds,
           genericNickname,
-          eventHeadcounts
+          eventHeadcounts,
+          genericDisplayName
         );
       } catch (err) {
         setValidationErrors([
@@ -374,37 +390,85 @@ export const EditInvitationModal: React.FC<EditInvitationModalProps> = ({
             </div>
           </fieldset>
 
-          {/* 2. Generic Nickname OR Personalized Guest Names */}
+          {/* 2. Generic Nickname & Display Name OR Personalized Guest Names */}
           {isGeneric ? (
-            <div>
-              <label
-                htmlFor="edit-generic-nickname"
-                className="block text-sm font-semibold text-[#231618] mb-2"
-              >
-                Nickname <span className="text-[#9E2A2B]">*</span>
-              </label>
-              <input
-                id="edit-generic-nickname"
-                type="text"
-                required
-                value={genericNickname}
-                onChange={(e) => {
-                  setGenericNickname(e.target.value);
-                  if (validationErrors.length > 0) setValidationErrors([]);
-                }}
-                placeholder="e.g. OfficeFriends"
-                maxLength={
-                  BLUEPRINT_LIMITS.NICKNAME_MAX - GENERIC_NICKNAME_PREFIX.length
-                }
-                className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3.5 py-2 text-sm text-[#231618] placeholder:text-[#9A8588] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 transition-colors"
-              />
-              <p className="mt-1.5 text-xs text-[#7A6265]">
-                Stored internally as{' '}
-                <span className="font-mono font-medium text-[#4D0A14]">
-                  {formattedTrackingNickname || 'TMP_<nickname>'}
-                </span>{' '}
-                (never displayed to guests).
-              </p>
+            <div className="space-y-4">
+              <div>
+                <label
+                  htmlFor="edit-generic-nickname"
+                  className="block text-sm font-semibold text-[#231618] mb-2"
+                >
+                  Nickname <span className="text-[#9E2A2B]">*</span>
+                </label>
+                <input
+                  id="edit-generic-nickname"
+                  type="text"
+                  required
+                  value={genericNickname}
+                  onChange={(e) => {
+                    setGenericNickname(e.target.value);
+                    if (validationErrors.length > 0) setValidationErrors([]);
+                  }}
+                  placeholder="e.g. OfficeFriends"
+                  maxLength={
+                    BLUEPRINT_LIMITS.NICKNAME_MAX - GENERIC_NICKNAME_PREFIX.length
+                  }
+                  className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3.5 py-2 text-sm text-[#231618] placeholder:text-[#9A8588] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 transition-colors"
+                />
+                <p className="mt-1.5 text-xs text-[#7A6265]">
+                  Stored internally as{' '}
+                  <span className="font-mono font-medium text-[#4D0A14]">
+                    {formattedTrackingNickname || 'TMP_<nickname>'}
+                  </span>{' '}
+                  (never displayed to guests).
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#DFBE7B] bg-[#FDF3D0]/65 p-3.5">
+                <label
+                  htmlFor="edit-generic-display-name"
+                  className="block text-sm font-semibold text-[#231618] mb-1.5"
+                >
+                  Display name{' '}
+                  <span className="text-xs font-normal text-[#7A6265]">(optional)</span>
+                </label>
+                <input
+                  id="edit-generic-display-name"
+                  data-testid="edit-generic-display-name-input"
+                  type="text"
+                  value={genericDisplayName}
+                  onChange={(e) => {
+                    setGenericDisplayName(e.target.value);
+                    if (validationErrors.length > 0) setValidationErrors([]);
+                  }}
+                  placeholder="e.g. Manhattan Associates Colleagues"
+                  maxLength={BLUEPRINT_LIMITS.PUBLIC_DISPLAY_NAME_MAX}
+                  className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3.5 py-2 text-sm text-[#231618] placeholder:text-[#9A8588] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 transition-colors"
+                />
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3 py-1.5 text-xs font-medium text-[#231618] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] transition-colors cursor-pointer select-none whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      data-testid="edit-generic-with-family-toggle"
+                      checked={withFamily}
+                      onChange={(e) => setWithFamily(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-[#CBB79C] accent-[#9E2A2B] cursor-pointer"
+                    />
+                    <span>With family</span>
+                  </label>
+                </div>
+
+                <p
+                  data-testid="edit-generic-display-preview"
+                  className="mt-2 text-xs text-[#6B5457]"
+                >
+                  Displays on invitation as:{' '}
+                  <span className="font-medium text-[#4D0A14]">
+                    {formattedGenericPreview}
+                  </span>
+                </p>
+              </div>
             </div>
           ) : (
             <div>

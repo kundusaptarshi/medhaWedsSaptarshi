@@ -65,6 +65,7 @@ function StudioDashboard() {
   });
   const [isGeneric, setIsGeneric] = useState(false);
   const [genericNickname, setGenericNickname] = useState('');
+  const [genericDisplayName, setGenericDisplayName] = useState('');
   const [guestNames, setGuestNames] = useState<string[]>(['']);
   const [withFamily, setWithFamily] = useState(false);
   const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
@@ -222,11 +223,16 @@ function StudioDashboard() {
     }
     if (configurableIds.length === 0) return;
 
+    if (!bounds.enabled) {
+      touchedHeadcountEventsRef.current = {};
+    }
+
     setEventHeadcounts((prev) => {
       let changed = false;
       const next = { ...prev };
       for (const eventId of configurableIds) {
-        const isTouched = Boolean(touchedHeadcountEventsRef.current[eventId]);
+        const isTouched =
+          bounds.enabled && Boolean(touchedHeadcountEventsRef.current[eventId]);
         const currentRaw = prev[eventId];
         if (!isTouched || currentRaw === undefined) {
           const target = String(bounds.defaultValue);
@@ -286,6 +292,7 @@ function StudioDashboard() {
   const resetForm = () => {
     setIsGeneric(false);
     setGenericNickname('');
+    setGenericDisplayName('');
     setGuestNames(['']);
     setWithFamily(false);
     setSelectedEventIds([]);
@@ -297,11 +304,17 @@ function StudioDashboard() {
   const handleGenericChange = (checked: boolean) => {
     touchedHeadcountEventsRef.current = {};
     setIsGeneric(checked);
+    setWithFamily(checked);
     setValidationErrors([]);
   };
 
   const handleGenericNicknameChange = (value: string) => {
     setGenericNickname(value);
+    if (validationErrors.length > 0) setValidationErrors([]);
+  };
+
+  const handleGenericDisplayNameChange = (value: string) => {
+    setGenericDisplayName(value);
     if (validationErrors.length > 0) setValidationErrors([]);
   };
 
@@ -313,7 +326,9 @@ function StudioDashboard() {
         side,
         genericNickname,
         selectedEventIds,
-        eventHeadcounts
+        eventHeadcounts,
+        genericDisplayName,
+        withFamily
       );
       if (!validation.valid) {
         setValidationErrors(validation.errors);
@@ -330,7 +345,9 @@ function StudioDashboard() {
           genericNickname,
           validEventIds,
           invitations.map((i) => i.slug),
-          eventHeadcounts
+          eventHeadcounts,
+          genericDisplayName,
+          withFamily
         );
         setNewlyGeneratedInvitation(created);
         showToast(
@@ -399,7 +416,8 @@ function StudioDashboard() {
     nextWithFamily: boolean,
     validEventIds: string[],
     nextGenericNickname?: string,
-    nextEventHeadcounts?: Record<string, string>
+    nextEventHeadcounts?: Record<string, string>,
+    nextGenericDisplayName?: string
   ) => {
     setSavingEdit(true);
     try {
@@ -409,7 +427,9 @@ function StudioDashboard() {
           nextSide,
           nextGenericNickname,
           validEventIds,
-          nextEventHeadcounts
+          nextEventHeadcounts,
+          nextGenericDisplayName ?? '',
+          nextWithFamily
         );
         const label = formatGenericNicknameDisplay(nextGenericNickname);
         setEditTarget(null);
@@ -556,6 +576,7 @@ function StudioDashboard() {
               side={side}
               isGeneric={isGeneric}
               genericNickname={genericNickname}
+              genericDisplayName={genericDisplayName}
               guestNames={guestNames}
               withFamily={withFamily}
               selectedEventIds={selectedEventIds}
@@ -566,6 +587,7 @@ function StudioDashboard() {
               onSideChange={setSide}
               onGenericChange={handleGenericChange}
               onGenericNicknameChange={handleGenericNicknameChange}
+              onGenericDisplayNameChange={handleGenericDisplayNameChange}
               onGuestNameChange={handleGuestNameChange}
               onAddGuestName={handleAddGuestName}
               onRemoveGuestName={handleRemoveGuestName}

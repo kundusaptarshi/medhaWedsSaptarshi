@@ -51,6 +51,8 @@ export interface InvitationRecord {
   isGeneric?: boolean;
   /** Internal Studio tracking nickname formatted as TMP_<nickname> for generic invites (never displayed publicly). */
   nickname?: string;
+  /** Optional public display name shown on generic invitations (e.g. "Manhattan Associates Colleagues"). */
+  publicDisplayName?: string;
   side: GuestSide;
   guestNames: string[];
   withFamily: boolean;

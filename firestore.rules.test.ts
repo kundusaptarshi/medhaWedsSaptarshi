@@ -75,9 +75,14 @@ test('firestore.rules validates TMP_ generic nickname, rsvps array, and protects
   assert.match(rulesSource, /incoming\(\)\.createdAt == existing\(\)\.createdAt/);
   assert.match(rulesSource, /incoming\(\)\.createdBy == existing\(\)\.createdBy/);
   assert.match(rulesSource, /function isGenericImmutable\(\)/);
+  assert.match(rulesSource, /function isValidPublicDisplayName\(data\)/);
   assert.match(
     rulesSource,
-    /affectedKeys\(\)\.hasOnly\(\[\s*'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'nickname', 'eventHeadcounts', 'updatedAt'\s*\]\)/
+    /data\.publicDisplayName\.size\(\) <= 200/
+  );
+  assert.match(
+    rulesSource,
+    /affectedKeys\(\)\.hasOnly\(\[\s*'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'nickname', 'publicDisplayName', 'eventHeadcounts', 'updatedAt'\s*\]\)/
   );
   assert.match(rulesSource, /function isValidEventHeadcountValue\(val\)/);
   assert.match(rulesSource, /val >= 1 &&[\s\S]*val <= 500/);

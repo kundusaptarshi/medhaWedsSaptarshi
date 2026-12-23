@@ -18,6 +18,7 @@ import {
   filterMehendiRsvpRows,
   formatEventAttendanceLabel,
   formatEventMehendiLabel,
+  formatGenericAddressedName,
   formatGenericNickname,
   formatGenericNicknameDisplay,
   formatGuestDisplayName,
@@ -32,6 +33,7 @@ import {
   isMehendiCocktailEvent,
   isStudioPath,
   MEHENDI_EVENT_ID,
+  normalizeGenericPublicDisplayName,
   normalizeGenericRsvpEntry,
   normalizeMehendiRsvpEntry,
   normalizeRsvpByEvent,
@@ -40,6 +42,7 @@ import {
   parseInviteSlugFromPath,
   parseStoredEventHeadcounts,
   resizeGuestRsvpDrafts,
+  resolveAddressedGuestName,
   resolveAppRoute,
   resolveInvitedEvents,
   resolveRsvpHeadcountBounds,
@@ -974,12 +977,23 @@ test('Studio event headcount visibility is active in ALL cases when Mehendi/Cock
     false
   );
 
-  // Generic invite + Mehendi/Cocktail -> SHOWN
+  // Generic invite without family + Mehendi/Cocktail -> HIDDEN (fixed to 1)
   assert.equal(
     shouldShowEventHeadcountConfig({
       isGeneric: true,
       guestNames: [],
       withFamily: false,
+      selectedEventIds: ['mehendi-cocktail'],
+    }),
+    false
+  );
+
+  // Generic invite WITH family + Mehendi/Cocktail -> SHOWN
+  assert.equal(
+    shouldShowEventHeadcountConfig({
+      isGeneric: true,
+      guestNames: [],
+      withFamily: true,
       selectedEventIds: ['mehendi-cocktail'],
     }),
     true
@@ -1045,11 +1059,22 @@ test('Studio event headcount defaults to name count (1 for generic) and persists
   assert.equal(clampStudioEventHeadcount(2, multiBounds), 2);
   assert.equal(clampStudioEventHeadcount(900, multiBounds), 500);
 
-  // Generic invite: min 1, max null, default 1 (ignoring any draft guestNames)
-  const genericBounds = resolveStudioEventHeadcountBounds({
+  // Generic invite without family: disabled (not asked), always fixed to 1
+  const genericNoFamilyBounds = resolveStudioEventHeadcountBounds({
     isGeneric: true,
     guestNames: ['Ignored One', 'Ignored Two'],
     withFamily: false,
+  });
+  assert.equal(genericNoFamilyBounds.enabled, false);
+  assert.equal(genericNoFamilyBounds.min, 1);
+  assert.equal(genericNoFamilyBounds.max, 1);
+  assert.equal(genericNoFamilyBounds.defaultValue, 1);
+
+  // Generic invite WITH family: min 1, max null, default 1 (ignoring any draft guestNames)
+  const genericBounds = resolveStudioEventHeadcountBounds({
+    isGeneric: true,
+    guestNames: ['Ignored One', 'Ignored Two'],
+    withFamily: true,
   });
   assert.equal(genericBounds.enabled, true);
   assert.equal(genericBounds.min, 1);
@@ -1083,14 +1108,37 @@ test('Studio event headcount defaults to name count (1 for generic) and persists
     { 'mehendi-cocktail': 2 }
   );
 
-  // Generic invite persists configured headcount (e.g. 3) and defaults to 1 when omitted
+  // Generic invite without family always forces persisted headcount to 1 (ignoring stale draft values)
+  assert.deepEqual(
+    sanitizeEventHeadcounts(
+      { 'mehendi-cocktail': '5' },
+      {
+        isGeneric: true,
+        guestNames: [],
+        withFamily: false,
+        selectedEventIds: ['mehendi-cocktail'],
+      }
+    ),
+    { 'mehendi-cocktail': 1 }
+  );
+  assert.deepEqual(
+    sanitizeEventHeadcounts(undefined, {
+      isGeneric: true,
+      guestNames: [],
+      withFamily: false,
+      selectedEventIds: ['mehendi-cocktail'],
+    }),
+    { 'mehendi-cocktail': 1 }
+  );
+
+  // Generic invite WITH family persists configured headcount (e.g. 3) and defaults to 1 when omitted
   assert.deepEqual(
     sanitizeEventHeadcounts(
       { 'mehendi-cocktail': '3' },
       {
         isGeneric: true,
         guestNames: [],
-        withFamily: false,
+        withFamily: true,
         selectedEventIds: ['mehendi-cocktail'],
       }
     ),
@@ -1100,7 +1148,7 @@ test('Studio event headcount defaults to name count (1 for generic) and persists
     sanitizeEventHeadcounts(undefined, {
       isGeneric: true,
       guestNames: [],
-      withFamily: false,
+      withFamily: true,
       selectedEventIds: ['mehendi-cocktail'],
     }),
     { 'mehendi-cocktail': 1 }
@@ -1162,12 +1210,15 @@ test('Studio event headcount defaults to name count (1 for generic) and persists
   assert.equal(overCapDraft.valid, false);
   assert.ok(overCapDraft.errors.some((e) => e.includes('cannot exceed 500')));
 
-  // validateGenericInvitationDraft validates generic headcounts too
+  // validateGenericInvitationDraft validates generic headcounts when withFamily=true,
+  // and ignores stale/invalid draft headcounts when withFamily=false (fixed to 1)
   const validGeneric = validateGenericInvitationDraft(
     'bride',
     'CollegeFriends',
     ['mehendi-cocktail'],
-    { 'mehendi-cocktail': '4' }
+    { 'mehendi-cocktail': '4' },
+    '',
+    true
   );
   assert.equal(validGeneric.valid, true);
 
@@ -1175,10 +1226,22 @@ test('Studio event headcount defaults to name count (1 for generic) and persists
     'bride',
     'CollegeFriends',
     ['mehendi-cocktail'],
-    { 'mehendi-cocktail': '0' }
+    { 'mehendi-cocktail': '0' },
+    '',
+    true
   );
   assert.equal(invalidGeneric.valid, false);
   assert.ok(invalidGeneric.errors.some((e) => e.includes('at least 1')));
+
+  const genericWithoutFamilyIgnoresStale = validateGenericInvitationDraft(
+    'bride',
+    'CollegeFriends',
+    ['mehendi-cocktail'],
+    { 'mehendi-cocktail': '0' },
+    '',
+    false
+  );
+  assert.equal(genericWithoutFamilyIgnoresStale.valid, true);
 
   assert.equal(parseHeadcountInteger('25'), 25);
   assert.equal(parseHeadcountInteger('-3'), null);
@@ -1352,5 +1415,126 @@ test('RSVP strictly locks headcount as fixed across ALL invitation types and ref
   assert.equal(genericRow?.fixedGuestCount, 3);
 });
 
+test('Generic invite public display name and withFamily formatting, resolution, validation, and search', () => {
+  // Normalization trims whitespace while preserving exact custom wording
+  assert.equal(
+    normalizeGenericPublicDisplayName('  Manhattan Associates Colleagues  '),
+    'Manhattan Associates Colleagues'
+  );
+  assert.equal(
+    normalizeGenericPublicDisplayName('  Our Dear Friends  '),
+    'Our Dear Friends'
+  );
+  assert.equal(normalizeGenericPublicDisplayName('   '), '');
+  assert.equal(normalizeGenericPublicDisplayName(undefined), '');
 
+  // Greeting matrix for generic invites
+  assert.equal(
+    formatGenericAddressedName('Manhattan Associates Colleagues', false),
+    'Manhattan Associates Colleagues'
+  );
+  assert.equal(
+    formatGenericAddressedName('Manhattan Associates Colleagues', true),
+    'Manhattan Associates Colleagues & Family'
+  );
+  assert.equal(
+    formatGenericAddressedName('Our Dear Friends', false),
+    'Our Dear Friends'
+  );
+  assert.equal(
+    formatGenericAddressedName('Sen Family', true),
+    'Sen Family'
+  );
+  assert.equal(
+    formatGenericAddressedName('', true),
+    'Our Dear Guest & Family'
+  );
+  assert.equal(
+    formatGenericAddressedName('', false),
+    'Our Dear Guest'
+  );
 
+  // resolveAddressedGuestName honors generic custom display name without "Our Dear" and never leaks TMP_ nickname
+  assert.equal(
+    resolveAddressedGuestName({
+      isGeneric: true,
+      displayGuestName: 'TMP_Manhattan',
+      publicDisplayName: 'Manhattan Associates Colleagues',
+      withFamily: false,
+    }),
+    'Manhattan Associates Colleagues'
+  );
+  assert.equal(
+    resolveAddressedGuestName({
+      isGeneric: true,
+      displayGuestName: 'TMP_Manhattan',
+      publicDisplayName: undefined,
+      withFamily: true,
+    }),
+    'Our Dear Guest & Family'
+  );
+  assert.equal(
+    resolveAddressedGuestName({
+      isGeneric: true,
+      displayGuestName: 'TMP_Manhattan',
+      publicDisplayName: undefined,
+      withFamily: false,
+    }),
+    'Our Dear Guest'
+  );
+  assert.equal(
+    resolveAddressedGuestName({
+      isGeneric: false,
+      displayGuestName: 'Sourav Sen & Family',
+      withFamily: true,
+    }),
+    'Sourav Sen & Family'
+  );
+
+  // Validation accepts empty or valid display name, rejects oversized display name (> 200 chars)
+  assert.equal(
+    validateGenericInvitationDraft('bride', 'Office', ['wedding'], {}, '').valid,
+    true
+  );
+  assert.equal(
+    validateGenericInvitationDraft(
+      'bride',
+      'Office',
+      ['wedding'],
+      {},
+      'Manhattan Associates Colleagues'
+    ).valid,
+    true
+  );
+  const oversized = validateGenericInvitationDraft(
+    'bride',
+    'Office',
+    ['wedding'],
+    {},
+    'A'.repeat(201)
+  );
+  assert.equal(oversized.valid, false);
+  assert.match(oversized.errors[0] ?? '', /Display name/i);
+
+  // filterAndSortInvitations matches generic publicDisplayName
+  const genericCustom: InvitationRecord = {
+    slug: '88776655',
+    isGeneric: true,
+    nickname: 'TMP_OfficeTeam',
+    publicDisplayName: 'Manhattan Associates Colleagues',
+    side: 'bride',
+    guestNames: ['TMP_OfficeTeam'],
+    withFamily: false,
+    displayGuestName: 'TMP_OfficeTeam',
+    eventIds: ['wedding'],
+    rsvp: null,
+    rsvps: [],
+    createdBy: 'studio-host',
+    createdAtMs: 1795080000000,
+    updatedAtMs: 1795080000000,
+  };
+  assert.equal(
+    filterAndSortInvitations([genericCustom], 'manhattan associates', 'all', 'all').length,
+    1
+  );
+});

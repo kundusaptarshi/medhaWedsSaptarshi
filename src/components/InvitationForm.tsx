@@ -3,6 +3,7 @@ import { Plus, Sparkles, X } from 'lucide-react';
 import type { GuestSide, WeddingEvent } from '../types';
 import {
   BLUEPRINT_LIMITS,
+  formatGenericAddressedName,
   formatGenericNickname,
   formatGuestDisplayName,
   GENERIC_NICKNAME_PREFIX,
@@ -14,6 +15,7 @@ interface InvitationFormProps {
   side: GuestSide;
   isGeneric: boolean;
   genericNickname: string;
+  genericDisplayName: string;
   guestNames: string[];
   withFamily: boolean;
   selectedEventIds: string[];
@@ -24,6 +26,7 @@ interface InvitationFormProps {
   onSideChange: (side: GuestSide) => void;
   onGenericChange: (checked: boolean) => void;
   onGenericNicknameChange: (value: string) => void;
+  onGenericDisplayNameChange: (value: string) => void;
   onGuestNameChange: (index: number, value: string) => void;
   onAddGuestName: () => void;
   onRemoveGuestName: (index: number) => void;
@@ -40,6 +43,7 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
   side,
   isGeneric,
   genericNickname,
+  genericDisplayName,
   guestNames,
   withFamily,
   selectedEventIds,
@@ -50,6 +54,7 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
   onSideChange,
   onGenericChange,
   onGenericNicknameChange,
+  onGenericDisplayNameChange,
   onGuestNameChange,
   onAddGuestName,
   onRemoveGuestName,
@@ -65,6 +70,9 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
     events.length > 0 && events.every((ev) => selectedEventIds.includes(ev.id));
   const formattedPreview = !isGeneric
     ? formatGuestDisplayName(guestNames, withFamily)
+    : '';
+  const formattedGenericPreview = isGeneric
+    ? formatGenericAddressedName(genericDisplayName, withFamily)
     : '';
   const formattedTrackingNickname = isGeneric
     ? formatGenericNickname(genericNickname)
@@ -151,33 +159,78 @@ export const InvitationForm: React.FC<InvitationFormProps> = ({
           </label>
         </div>
 
-        {/* 2b. Required Internal Tracking Nickname (Generic Invite Only) */}
+        {/* 2b. Required Internal Tracking Nickname & Optional Public Display Name (Generic Invite Only) */}
         {isGeneric && (
-          <div className="rounded-xl border border-[#DFBE7B] bg-[#FDF3D0]/65 p-3.5">
-            <label
-              htmlFor="generic-invite-nickname"
-              className="block text-sm font-semibold text-[#4D0A14] mb-1.5"
-            >
-              Nickname <span className="text-[#9E2A2B]">*</span>
-            </label>
-            <input
-              id="generic-invite-nickname"
-              data-testid="generic-nickname-input"
-              type="text"
-              required
-              value={genericNickname}
-              onChange={(e) => onGenericNicknameChange(e.target.value)}
-              placeholder="e.g. OfficeFriends or CollegeGroup"
-              maxLength={BLUEPRINT_LIMITS.NICKNAME_MAX - GENERIC_NICKNAME_PREFIX.length}
-              className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3.5 py-2 text-sm text-[#231618] placeholder:text-[#9A8588] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 transition-colors"
-            />
-            <p className="mt-1.5 text-[11px] text-[#6B5457] leading-relaxed">
-              Tracked internally in Studio &amp; Check RSVP as{' '}
-              <span className="font-mono font-medium text-[#4D0A14]">
-                {formattedTrackingNickname || '<nickname>'}
-              </span>
-              . Never shown on the public guest invitation.
-            </p>
+          <div className="rounded-xl border border-[#DFBE7B] bg-[#FDF3D0]/65 p-3.5 space-y-3.5">
+            <div>
+              <label
+                htmlFor="generic-invite-nickname"
+                className="block text-sm font-semibold text-[#4D0A14] mb-1.5"
+              >
+                Nickname <span className="text-[#9E2A2B]">*</span>
+              </label>
+              <input
+                id="generic-invite-nickname"
+                data-testid="generic-nickname-input"
+                type="text"
+                required
+                value={genericNickname}
+                onChange={(e) => onGenericNicknameChange(e.target.value)}
+                placeholder="e.g. OfficeFriends or CollegeGroup"
+                maxLength={BLUEPRINT_LIMITS.NICKNAME_MAX - GENERIC_NICKNAME_PREFIX.length}
+                className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3.5 py-2 text-sm text-[#231618] placeholder:text-[#9A8588] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 transition-colors"
+              />
+              <p className="mt-1.5 text-[11px] text-[#6B5457] leading-relaxed">
+                Tracked internally in Studio &amp; Check RSVP as{' '}
+                <span className="font-mono font-medium text-[#4D0A14]">
+                  {formattedTrackingNickname || '<nickname>'}
+                </span>
+                . Never shown on the public guest invitation.
+              </p>
+            </div>
+
+            <div className="pt-3 border-t border-[#E6D194]/80">
+              <label
+                htmlFor="generic-invite-display-name"
+                className="block text-sm font-semibold text-[#4D0A14] mb-1.5"
+              >
+                Display name{' '}
+                <span className="text-xs font-normal text-[#7A6265]">(optional)</span>
+              </label>
+              <input
+                id="generic-invite-display-name"
+                data-testid="generic-display-name-input"
+                type="text"
+                value={genericDisplayName}
+                onChange={(e) => onGenericDisplayNameChange(e.target.value)}
+                placeholder="e.g. Manhattan Associates Colleagues"
+                maxLength={BLUEPRINT_LIMITS.PUBLIC_DISPLAY_NAME_MAX}
+                className="w-full rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3.5 py-2 text-sm text-[#231618] placeholder:text-[#9A8588] focus:outline-none focus:border-[#9E2A2B] focus:ring-2 focus:ring-[#9E2A2B]/15 transition-colors"
+              />
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 rounded-lg border border-[#E6D194] bg-[#FFFDF0] px-3 py-1.5 text-xs font-medium text-[#231618] hover:border-[#9E2A2B]/50 hover:bg-[#F9E8AE] transition-colors cursor-pointer select-none whitespace-nowrap">
+                  <input
+                    type="checkbox"
+                    data-testid="generic-with-family-toggle"
+                    checked={withFamily}
+                    onChange={(e) => onWithFamilyChange(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-[#CBB79C] accent-[#9E2A2B] cursor-pointer"
+                  />
+                  <span>With family</span>
+                </label>
+              </div>
+
+              <p
+                data-testid="generic-display-preview"
+                className="mt-2 text-xs text-[#6B5457] leading-relaxed"
+              >
+                Displays on invitation as:{' '}
+                <span className="font-medium text-[#4D0A14]">
+                  {formattedGenericPreview}
+                </span>
+              </p>
+            </div>
           </div>
         )}
 

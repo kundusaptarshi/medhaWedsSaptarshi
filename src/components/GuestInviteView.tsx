@@ -38,6 +38,7 @@ import {
   MEHENDI_EVENT_ID,
   normalizeGuestNames,
   parseGenericInviteParams,
+  resolveAddressedGuestName,
 } from '../utils/invitationLogic';
 import {
   collectInviteVideoUrls,
@@ -417,7 +418,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
         isGeneric: true,
         side: effectiveMode === 'groom' ? 'groom' : 'bride',
         guestNames: [],
-        withFamily: false,
+        withFamily: true,
         displayGuestName: '',
         eventIds: effectiveEventIds,
         rsvp: null,
@@ -1311,10 +1312,7 @@ export const GuestInviteView: React.FC<GuestInviteViewProps> = ({
     );
   }
 
-  const addressedName =
-    !isGeneric && invitation.displayGuestName
-      ? invitation.displayGuestName
-      : 'Our Dear Guest';
+  const addressedName = resolveAddressedGuestName(invitation, isGeneric);
 
   const mehendiEntry = invitation.rsvp?.byEvent?.[MEHENDI_EVENT_ID] ?? null;
   const hasSavedMehendiRsvp = !isGeneric && Boolean(mehendiEntry);

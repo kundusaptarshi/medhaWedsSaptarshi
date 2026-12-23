@@ -26,6 +26,7 @@ export const BLUEPRINT_LIMITS = {
   DISPLAY_GUEST_NAME_MAX: 300,
   EVENT_IDS_MAX_ITEMS: 20,
   NICKNAME_MAX: 120,
+  PUBLIC_DISPLAY_NAME_MAX: 200,
   RSVP_HEADCOUNT_MIN: 1,
   RSVP_HEADCOUNT_MAX: 20,
   RSVP_HEADCOUNT_HARD_CAP: 500,
@@ -149,6 +150,56 @@ export function formatGenericNicknameDisplay(
     | undefined
 ): string {
   return `Nickname: ${getCleanGenericNicknameValue(rawOrInv)}`;
+}
+
+/**
+ * Cleans an optional public display name entered for a generic invitation
+ * by trimming leading and trailing whitespace while preserving exact wording.
+ */
+export function normalizeGenericPublicDisplayName(
+  rawDisplayName?: string | null
+): string {
+  if (typeof rawDisplayName !== 'string') return '';
+  return rawDisplayName.trim();
+}
+
+/**
+ * Formats the public greeting rendered on a generic invitation curtain & hero:
+ * - Empty display name + withFamily=true  -> "Our Dear Guest & Family"
+ * - Empty display name + withFamily=false -> "Our Dear Guest"
+ * - Custom display name + withFamily=false -> "<name>"
+ * - Custom display name + withFamily=true  -> "<name> & Family" (no duplicate "& Family")
+ */
+export function formatGenericAddressedName(
+  rawDisplayName?: string | null,
+  withFamily = true
+): string {
+  const base = normalizeGenericPublicDisplayName(rawDisplayName);
+  if (!base) {
+    return withFamily ? 'Our Dear Guest & Family' : 'Our Dear Guest';
+  }
+  const alreadyHasFamily = /\bfamily\b/i.test(base);
+  return withFamily && !alreadyHasFamily ? `${base} & Family` : base;
+}
+
+/**
+ * Resolves the exact guest greeting displayed on the public invitation page.
+ */
+export function resolveAddressedGuestName(
+  inv: Pick<
+    InvitationRecord,
+    'isGeneric' | 'displayGuestName' | 'publicDisplayName' | 'withFamily'
+  >,
+  isGenericOverride?: boolean
+): string {
+  const generic = isGenericOverride ?? Boolean(inv.isGeneric);
+  if (generic) {
+    return formatGenericAddressedName(inv.publicDisplayName, inv.withFamily);
+  }
+  if (inv.displayGuestName && inv.displayGuestName.trim().length > 0) {
+    return inv.displayGuestName;
+  }
+  return inv.withFamily ? 'Our Dear Guest & Family' : 'Our Dear Guest';
 }
 
 /**
@@ -379,7 +430,9 @@ export function validateGenericInvitationDraft(
   side: GuestSide,
   rawNickname: string,
   selectedEventIds: string[],
-  eventHeadcountsDraft?: Record<string, number | string | null | undefined>
+  eventHeadcountsDraft?: Record<string, number | string | null | undefined>,
+  rawDisplayName?: string,
+  withFamily = true
 ): ValidationResult {
   const errors: string[] = [];
   if (side !== 'bride' && side !== 'groom') {
@@ -393,6 +446,14 @@ export function validateGenericInvitationDraft(
       `Nickname must stay under ${BLUEPRINT_LIMITS.NICKNAME_MAX - GENERIC_NICKNAME_PREFIX.length} characters.`
     );
   }
+  if (rawDisplayName !== undefined) {
+    const cleanedDisplayName = normalizeGenericPublicDisplayName(rawDisplayName);
+    if (cleanedDisplayName.length > BLUEPRINT_LIMITS.PUBLIC_DISPLAY_NAME_MAX) {
+      errors.push(
+        `Display name must stay under ${BLUEPRINT_LIMITS.PUBLIC_DISPLAY_NAME_MAX} characters.`
+      );
+    }
+  }
   const uniqueEvents = Array.from(new Set(selectedEventIds.filter(Boolean)));
   if (uniqueEvents.length === 0) {
     errors.push('Please select at least one wedding event for this invitation.');
@@ -400,7 +461,7 @@ export function validateGenericInvitationDraft(
     errors.push(`A maximum of ${BLUEPRINT_LIMITS.EVENT_IDS_MAX_ITEMS} events can be selected.`);
   }
 
-  if (eventHeadcountsDraft) {
+  if (withFamily && eventHeadcountsDraft) {
     const configurableIds = getConfigurableSelectedEventIds(uniqueEvents);
     for (const eventId of configurableIds) {
       if (!Object.prototype.hasOwnProperty.call(eventHeadcountsDraft, eventId)) {
@@ -531,7 +592,9 @@ export function getConfigurableSelectedEventIds(
 
 /**
  * Computes Studio headcount configuration bounds for Mehendi/Cocktail:
- * - Enabled in ALL cases whenever a configurable event (e.g., Mehendi/Cocktail) is selected.
+ * - For generic invites WITHOUT family (`isGeneric && !withFamily`), headcount is NOT asked
+ *   (`enabled: false`) and is always fixed at `1`.
+ * - Enabled in all other cases whenever a configurable event (e.g., Mehendi/Cocktail) is selected.
  * - Minimum is always 1 (capped at 500 in persistence/Firestore).
  * - Default value equals 1 for generic invites, or the count of non-empty guest names (min 1) for personalized invites.
  */
@@ -541,6 +604,14 @@ export function resolveStudioEventHeadcountBounds(options: {
   withFamily: boolean;
 }): StudioEventHeadcountBounds {
   const min = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN;
+  if (options.isGeneric && !options.withFamily) {
+    return {
+      enabled: false,
+      min,
+      max: min,
+      defaultValue: min,
+    };
+  }
   const defaultValue = options.isGeneric
     ? min
     : Math.max(min, normalizeGuestNames([...options.guestNames]).length);
@@ -554,7 +625,8 @@ export function resolveStudioEventHeadcountBounds(options: {
 
 /**
  * Determines whether Studio should display the event-specific headcount configuration UI:
- * shown in ALL cases (single-name, multi-name, withFamily, and generic) when Mehendi/Cocktail is selected.
+ * hidden for generic invites when `withFamily` is false (fixed to 1); otherwise shown
+ * whenever Mehendi/Cocktail is selected.
  */
 export function shouldShowEventHeadcountConfig(options: {
   isGeneric: boolean;
@@ -562,6 +634,9 @@ export function shouldShowEventHeadcountConfig(options: {
   withFamily: boolean;
   selectedEventIds: ReadonlyArray<string>;
 }): boolean {
+  if (options.isGeneric && !options.withFamily) {
+    return false;
+  }
   return getConfigurableSelectedEventIds(options.selectedEventIds).length > 0;
 }
 
@@ -603,6 +678,7 @@ export function clampStudioEventHeadcount(
 /**
  * Sanitizes Studio-configured event headcounts for persistence on any Invitation document
  * (personalized or generic) whenever a configurable event (e.g. Mehendi/Cocktail) is selected.
+ * Generic invites without family always persist `1` regardless of any stale draft value.
  */
 export function sanitizeEventHeadcounts(
   rawHeadcounts: Record<string, unknown> | null | undefined,
@@ -613,15 +689,23 @@ export function sanitizeEventHeadcounts(
     selectedEventIds: ReadonlyArray<string>;
   }
 ): Record<string, number> | undefined {
+  const configurableIds = getConfigurableSelectedEventIds(options.selectedEventIds);
+  if (configurableIds.length === 0) return undefined;
+
+  if (options.isGeneric && !options.withFamily) {
+    const fixed: Record<string, number> = {};
+    for (const eventId of configurableIds) {
+      fixed[eventId] = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN;
+    }
+    return fixed;
+  }
+
   const bounds = resolveStudioEventHeadcountBounds({
     isGeneric: options.isGeneric,
     guestNames: options.guestNames,
     withFamily: options.withFamily,
   });
   if (!bounds.enabled) return undefined;
-
-  const configurableIds = getConfigurableSelectedEventIds(options.selectedEventIds);
-  if (configurableIds.length === 0) return undefined;
 
   const result: Record<string, number> = {};
   for (const eventId of configurableIds) {
@@ -774,7 +858,18 @@ export function filterAndSortInvitations(
       if (!q) return true;
       if (inv.displayGuestName.toLowerCase().includes(q)) return true;
       if (inv.nickname && inv.nickname.toLowerCase().includes(q)) return true;
+      if (inv.publicDisplayName && inv.publicDisplayName.toLowerCase().includes(q)) {
+        return true;
+      }
       if (inv.isGeneric && formatGenericNicknameDisplay(inv).toLowerCase().includes(q)) {
+        return true;
+      }
+      if (
+        inv.isGeneric &&
+        formatGenericAddressedName(inv.publicDisplayName, inv.withFamily)
+          .toLowerCase()
+          .includes(q)
+      ) {
         return true;
       }
       if (inv.slug.toLowerCase().includes(q)) return true;

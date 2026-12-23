@@ -23,6 +23,16 @@ service cloud.firestore {
         nickname.matches('^TMP_.+$');
     }
 
+    function isValidPublicDisplayName(data) {
+      return !('publicDisplayName' in data) ||
+        data.publicDisplayName == null || (
+          'isGeneric' in data &&
+          data.isGeneric == true &&
+          data.publicDisplayName is string &&
+          data.publicDisplayName.size() <= 200
+        );
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -494,7 +504,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'slug', 'side', 'guestNames', 'withFamily', 'displayGuestName',
           'eventIds', 'eventHeadcounts', 'createdBy', 'createdAt', 'updatedAt',
-          'rsvp', 'isGeneric', 'nickname', 'rsvps', 'genericRsvps'
+          'rsvp', 'isGeneric', 'nickname', 'publicDisplayName', 'rsvps', 'genericRsvps'
         ]) &&
         data.slug is string && data.slug == slug && isValidSlug(data.slug) &&
         data.side is string && data.side.size() >= 1 && data.side.size() <= 20 && data.side in ['bride', 'groom'] &&
@@ -518,7 +528,8 @@ service cloud.firestore {
           'isGeneric' in data &&
           data.isGeneric == true &&
           isValidGenericNickname(data.nickname)
-        ));
+        )) &&
+        isValidPublicDisplayName(data);
     }
 
     function isValidInvitation(data, slug) {
@@ -563,7 +574,7 @@ service cloud.firestore {
           // Action 1: Host edits invitation details (guest names, side, events, eventHeadcounts, or generic TMP_ nickname)
           (
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'nickname', 'eventHeadcounts', 'updatedAt'
+              'side', 'guestNames', 'withFamily', 'displayGuestName', 'eventIds', 'nickname', 'publicDisplayName', 'eventHeadcounts', 'updatedAt'
             ]) &&
             isValidInvitationCore(incoming(), slug)
           ) ||

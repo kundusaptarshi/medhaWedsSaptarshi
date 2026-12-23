@@ -4,6 +4,7 @@ import type { InvitationRecord, WeddingEvent } from '../types';
 import {
   buildInvitationUrl,
   buildWhatsAppShareUrl,
+  formatGenericAddressedName,
   formatGenericNicknameDisplay,
   formatSideLabel,
   resolveInvitedEvents,
@@ -101,6 +102,21 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
         <h3 className="mt-2 font-editorial italic text-3xl sm:text-4xl font-normal text-[#FAF5EC] leading-tight">
           {studioTitle}
         </h3>
+
+        {isGeneric && (
+          <p
+            data-testid="featured-generic-display-name"
+            className="mt-1.5 text-xs text-[#F5DFAA]/95 leading-snug"
+          >
+            Displays as:{' '}
+            <span className="font-semibold text-[#FAF5EC]">
+              {formatGenericAddressedName(
+                invitation.publicDisplayName,
+                invitation.withFamily
+              )}
+            </span>
+          </p>
+        )}
 
         {/* Clean Unboxed Side + Invited Events Metadata */}
         <p className="mt-2.5 text-xs text-[#EAD29F]/90 leading-relaxed">

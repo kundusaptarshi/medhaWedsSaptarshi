@@ -38,6 +38,12 @@
           "pattern": "^TMP_.+$",
           "description": "Internal Studio tracking identifier prefixed with TMP_ for persistent generic invites (never displayed on public invite pages)."
         },
+        "publicDisplayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Optional public display name shown on generic invitations (prefixed with 'Our Dear ' and optionally suffixed with ' & Family'; falls back to 'Our Dear Guest & Family' when empty and withFamily is true, or 'Our Dear Guest' when empty and withFamily is false)."
+        },
         "eventIds": {
           "type": "array",
           "description": "List of fixed WeddingEvent IDs this guest is invited to (1 to 20 entries)."

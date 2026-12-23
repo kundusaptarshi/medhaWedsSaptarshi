@@ -34,6 +34,7 @@ import {
   MEHENDI_EVENT_ID,
   normalizeGenericRsvpEntry,
   normalizeGenericRsvps,
+  normalizeGenericPublicDisplayName,
   normalizeGuestNames,
   normalizeMehendiRsvpEntry,
   normalizeRsvpByEvent,
@@ -109,12 +110,21 @@ function mapDocToInvitation(
       })
     : [];
 
+  const rawPublicDisplayName =
+    isGeneric && typeof data.publicDisplayName === 'string'
+      ? normalizeGenericPublicDisplayName(data.publicDisplayName).slice(
+          0,
+          BLUEPRINT_LIMITS.PUBLIC_DISPLAY_NAME_MAX
+        )
+      : '';
+
   const eventHeadcounts = parseStoredEventHeadcounts(data.eventHeadcounts);
 
   return {
     slug,
     isGeneric,
     nickname,
+    ...(rawPublicDisplayName ? { publicDisplayName: rawPublicDisplayName } : {}),
     side,
     guestNames,
     withFamily,
@@ -245,7 +255,9 @@ export async function createGenericInvitation(
   rawNickname: string,
   selectedEventIds: string[],
   existingSlugs: string[],
-  rawEventHeadcounts?: Record<string, number | string | null | undefined>
+  rawEventHeadcounts?: Record<string, number | string | null | undefined>,
+  rawDisplayName = '',
+  withFamily = true
 ): Promise<InvitationRecord> {
   const nickname = formatGenericNickname(rawNickname).slice(
     0,
@@ -254,6 +266,10 @@ export async function createGenericInvitation(
   if (!nickname) {
     throw new Error('A tracking nickname is required for generic invitations.');
   }
+  const publicDisplayName = normalizeGenericPublicDisplayName(
+    rawDisplayName
+  ).slice(0, BLUEPRINT_LIMITS.PUBLIC_DISPLAY_NAME_MAX);
+  const resolvedWithFamily = Boolean(withFamily);
 
   const eventIds = Array.from(new Set(selectedEventIds.filter(Boolean))).slice(
     0,
@@ -262,7 +278,7 @@ export async function createGenericInvitation(
   const eventHeadcounts = sanitizeEventHeadcounts(rawEventHeadcounts, {
     isGeneric: true,
     guestNames: [nickname],
-    withFamily: false,
+    withFamily: resolvedWithFamily,
     selectedEventIds: eventIds,
   });
 
@@ -285,7 +301,7 @@ export async function createGenericInvitation(
       nickname,
       side,
       guestNames: [nickname],
-      withFamily: false,
+      withFamily: resolvedWithFamily,
       displayGuestName: nickname,
       eventIds,
       rsvp: null,
@@ -294,6 +310,9 @@ export async function createGenericInvitation(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
+    if (publicDisplayName) {
+      payload.publicDisplayName = publicDisplayName;
+    }
     if (eventHeadcounts) {
       payload.eventHeadcounts = eventHeadcounts;
     }
@@ -303,9 +322,10 @@ export async function createGenericInvitation(
       slug,
       isGeneric: true,
       nickname,
+      ...(publicDisplayName ? { publicDisplayName } : {}),
       side,
       guestNames: [nickname],
-      withFamily: false,
+      withFamily: resolvedWithFamily,
       displayGuestName: nickname,
       eventIds,
       ...(eventHeadcounts ? { eventHeadcounts } : {}),
@@ -369,7 +389,9 @@ export async function updateGenericInvitation(
   side: GuestSide,
   rawNickname: string,
   selectedEventIds: string[],
-  rawEventHeadcounts?: Record<string, number | string | null | undefined>
+  rawEventHeadcounts?: Record<string, number | string | null | undefined>,
+  rawDisplayName = '',
+  withFamily = true
 ): Promise<void> {
   const nickname = formatGenericNickname(rawNickname).slice(
     0,
@@ -378,6 +400,10 @@ export async function updateGenericInvitation(
   if (!nickname) {
     throw new Error('A tracking nickname is required for generic invitations.');
   }
+  const publicDisplayName = normalizeGenericPublicDisplayName(
+    rawDisplayName
+  ).slice(0, BLUEPRINT_LIMITS.PUBLIC_DISPLAY_NAME_MAX);
+  const resolvedWithFamily = Boolean(withFamily);
 
   const eventIds = Array.from(new Set(selectedEventIds.filter(Boolean))).slice(
     0,
@@ -386,7 +412,7 @@ export async function updateGenericInvitation(
   const eventHeadcounts = sanitizeEventHeadcounts(rawEventHeadcounts, {
     isGeneric: true,
     guestNames: [nickname],
-    withFamily: false,
+    withFamily: resolvedWithFamily,
     selectedEventIds: eventIds,
   });
 
@@ -395,8 +421,9 @@ export async function updateGenericInvitation(
     await updateDoc(doc(db, 'invitations', slug), {
       side,
       nickname,
+      publicDisplayName: publicDisplayName || null,
       guestNames: [nickname],
-      withFamily: false,
+      withFamily: resolvedWithFamily,
       displayGuestName: nickname,
       eventIds,
       eventHeadcounts: eventHeadcounts ?? null,

@@ -18,6 +18,7 @@ import {
   buildBrandedDisplayPath,
   buildInvitationUrl,
   buildWhatsAppShareUrl,
+  formatGenericAddressedName,
   formatGenericNicknameDisplay,
   formatSideLabel,
   formatTimestamp,
@@ -148,6 +149,21 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
               </span>
             )}
           </div>
+
+          {isGeneric && (
+            <p
+              data-testid="history-generic-display-name"
+              className="mt-0.5 text-xs text-[#6B5457]"
+            >
+              Displays as:{' '}
+              <span className="font-medium text-[#4D0A14]">
+                {formatGenericAddressedName(
+                  invitation.publicDisplayName,
+                  invitation.withFamily
+                )}
+              </span>
+            </p>
+          )}
 
           {/* Unboxed Metadata: Bride/Groom Side · Events */}
           <p className="mt-1 text-xs text-[#7F1924] font-medium">
