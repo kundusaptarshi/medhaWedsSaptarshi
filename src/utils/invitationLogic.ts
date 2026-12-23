@@ -203,6 +203,29 @@ export function resolveAddressedGuestName(
 }
 
 /**
+ * Resolves the label rendered underneath a QR code (preview thumbnail, modal,
+ * printed PNG card, and bulk ZIP export):
+ * - Generic invites WITH a custom `publicDisplayName`: formatted display name
+ *   (honoring `withFamily`, never exposing the internal `TMP_` nickname).
+ * - Generic invites WITHOUT a custom `publicDisplayName`: `null` (nameless QR).
+ * - Personalized invites: `displayGuestName`.
+ */
+export function resolveQrCaption(
+  inv: Pick<
+    InvitationRecord,
+    'isGeneric' | 'displayGuestName' | 'publicDisplayName' | 'withFamily'
+  >
+): string | null {
+  if (inv.isGeneric) {
+    const custom = normalizeGenericPublicDisplayName(inv.publicDisplayName);
+    if (!custom) return null;
+    return formatGenericAddressedName(custom, inv.withFamily);
+  }
+  const personal = inv.displayGuestName?.trim();
+  return personal ? personal : null;
+}
+
+/**
  * Converts text into a safe lowercase URL slug matching ^[a-z0-9-]+$.
  */
 export function slugifyText(input: string): string {

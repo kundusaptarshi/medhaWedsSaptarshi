@@ -238,7 +238,8 @@ export async function generateGenericPrintCardPngDataUrl(url: string): Promise<s
  */
 export async function generatePrintCardPngDataUrl(
   url: string,
-  guestDisplayName: string
+  guestDisplayName: string,
+  options?: { isGeneric?: boolean }
 ): Promise<string> {
   const width = 1200;
   const measureCanvas = document.createElement('canvas');
@@ -344,7 +345,13 @@ export async function generatePrintCardPngDataUrl(
   // Footer scan prompt placed snugly below guest name(s)
   ctx.fillStyle = '#7A6265';
   ctx.font = '400 24px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('Scan to open your personal wedding invitation', width / 2, promptY);
+  ctx.fillText(
+    options?.isGeneric
+      ? 'Scan to open your wedding invitation'
+      : 'Scan to open your personal wedding invitation',
+    width / 2,
+    promptY
+  );
 
   return canvas.toDataURL('image/png', 1.0);
 }
@@ -482,9 +489,11 @@ export async function sharePrintQrViaNativeSheet(params: {
   isGeneric?: boolean;
 }): Promise<'shared' | 'cancelled' | 'unsupported'> {
   const { url, slug, displayGuestName, message, isGeneric } = params;
-  const dataUrl = isGeneric
-    ? await generateGenericPrintCardPngDataUrl(url)
-    : await generatePrintCardPngDataUrl(url, displayGuestName ?? '');
+  const trimmedLabel = displayGuestName?.trim() ?? '';
+  const dataUrl =
+    isGeneric && !trimmedLabel
+      ? await generateGenericPrintCardPngDataUrl(url)
+      : await generatePrintCardPngDataUrl(url, trimmedLabel, { isGeneric });
   const blob = await dataUrlToPngBlob(dataUrl);
   const filename = isGeneric
     ? 'MedhaWedsSaptarshi-generic-qr.png'
@@ -524,9 +533,11 @@ export async function prepareQrForDesktopWhatsApp(params: {
   isGeneric?: boolean;
 }): Promise<'copied' | 'downloaded'> {
   const { url, slug, displayGuestName, isGeneric } = params;
-  const dataUrl = isGeneric
-    ? await generateGenericPrintCardPngDataUrl(url)
-    : await generatePrintCardPngDataUrl(url, displayGuestName ?? '');
+  const trimmedLabel = displayGuestName?.trim() ?? '';
+  const dataUrl =
+    isGeneric && !trimmedLabel
+      ? await generateGenericPrintCardPngDataUrl(url)
+      : await generatePrintCardPngDataUrl(url, trimmedLabel, { isGeneric });
   const filename = isGeneric
     ? 'MedhaWedsSaptarshi-generic-qr.png'
     : `${slug}-print-qr.png`;

@@ -24,6 +24,7 @@ import {
   formatTimestamp,
   getCleanGenericNicknameValue,
   resolveInvitedEvents,
+  resolveQrCaption,
 } from '../utils/invitationLogic';
 import {
   downloadFile,
@@ -63,6 +64,7 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
   const [copied, setCopied] = useState(false);
 
   const isGeneric = Boolean(invitation.isGeneric);
+  const qrCaption = resolveQrCaption(invitation);
   const genericNicknameValue = isGeneric
     ? getCleanGenericNicknameValue(invitation)
     : '';
@@ -104,9 +106,9 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
   };
 
   const handleDownloadPrintQrPng = async () => {
-    const dataUrl = isGeneric
-      ? await generateGenericPrintCardPngDataUrl(fullUrl)
-      : await generatePrintCardPngDataUrl(fullUrl, invitation.displayGuestName);
+    const dataUrl = qrCaption
+      ? await generatePrintCardPngDataUrl(fullUrl, qrCaption, { isGeneric })
+      : await generateGenericPrintCardPngDataUrl(fullUrl);
     downloadFile(dataUrl, `${invitation.slug}-print-qr.png`);
   };
 
@@ -294,9 +296,12 @@ const InvitationCardItem: React.FC<InvitationCardItemProps> = ({
           ) : (
             <div className="w-full aspect-square bg-[#F2E9DA] rounded animate-pulse" />
           )}
-          {!isGeneric && (
-            <span className="mt-1 block font-editorial text-[11px] font-semibold text-[#4D0A14] leading-tight line-clamp-2">
-              {invitation.displayGuestName}
+          {qrCaption && (
+            <span
+              data-testid="history-qr-caption"
+              className="mt-1 block font-editorial text-[11px] font-semibold text-[#4D0A14] leading-tight line-clamp-2"
+            >
+              {qrCaption}
             </span>
           )}
         </button>

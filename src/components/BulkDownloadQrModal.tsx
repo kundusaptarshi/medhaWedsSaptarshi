@@ -5,6 +5,7 @@ import {
   buildInvitationUrl,
   formatSideLabel,
   resolveInvitedEvents,
+  resolveQrCaption,
 } from '../utils/invitationLogic';
 import {
   generateGenericPrintCardPngDataUrl,
@@ -103,9 +104,12 @@ export const BulkDownloadQrModal: React.FC<BulkDownloadQrModalProps> = ({
           `Preparing QR ${i + 1} of ${selectedInvitations.length}…`
         );
         const fullUrl = buildInvitationUrl(inv.slug);
-        const pngDataUrl = inv.isGeneric
-          ? await generateGenericPrintCardPngDataUrl(fullUrl)
-          : await generatePrintCardPngDataUrl(fullUrl, inv.displayGuestName);
+        const qrCaption = resolveQrCaption(inv);
+        const pngDataUrl = qrCaption
+          ? await generatePrintCardPngDataUrl(fullUrl, qrCaption, {
+              isGeneric: Boolean(inv.isGeneric),
+            })
+          : await generateGenericPrintCardPngDataUrl(fullUrl);
         const pngBytes = dataUrlToUint8Array(pngDataUrl);
         const filename = sanitizeUniqueZipFilename(
           `${inv.displayGuestName}-qr`,

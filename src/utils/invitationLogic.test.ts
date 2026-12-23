@@ -45,6 +45,7 @@ import {
   resolveAddressedGuestName,
   resolveAppRoute,
   resolveInvitedEvents,
+  resolveQrCaption,
   resolveRsvpHeadcountBounds,
   resolveRsvpMinHeadcount,
   resolveStudioEventHeadcountBounds,
@@ -1536,5 +1537,51 @@ test('Generic invite public display name and withFamily formatting, resolution, 
   assert.equal(
     filterAndSortInvitations([genericCustom], 'manhattan associates', 'all', 'all').length,
     1
+  );
+
+  // resolveQrCaption shows display name on generic QR codes only when provided, never leaking TMP_ nickname
+  assert.equal(
+    resolveQrCaption({
+      isGeneric: true,
+      displayGuestName: 'TMP_OfficeTeam',
+      publicDisplayName: 'Manhattan Associates Colleagues',
+      withFamily: false,
+    }),
+    'Manhattan Associates Colleagues'
+  );
+  assert.equal(
+    resolveQrCaption({
+      isGeneric: true,
+      displayGuestName: 'TMP_OfficeTeam',
+      publicDisplayName: 'Manhattan Associates Colleagues',
+      withFamily: true,
+    }),
+    'Manhattan Associates Colleagues & Family'
+  );
+  assert.equal(
+    resolveQrCaption({
+      isGeneric: true,
+      displayGuestName: 'TMP_OfficeTeam',
+      publicDisplayName: undefined,
+      withFamily: true,
+    }),
+    null
+  );
+  assert.equal(
+    resolveQrCaption({
+      isGeneric: true,
+      displayGuestName: 'TMP_OfficeTeam',
+      publicDisplayName: '   ',
+      withFamily: false,
+    }),
+    null
+  );
+  assert.equal(
+    resolveQrCaption({
+      isGeneric: false,
+      displayGuestName: 'Sourav Sen & Family',
+      withFamily: true,
+    }),
+    'Sourav Sen & Family'
   );
 });

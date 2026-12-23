@@ -7,6 +7,7 @@ import {
   formatGenericNicknameDisplay,
   formatSideLabel,
   resolveInvitedEvents,
+  resolveQrCaption,
 } from '../utils/invitationLogic';
 import {
   downloadFile,
@@ -33,6 +34,7 @@ export const QrPreviewModal: React.FC<QrPreviewModalProps> = ({
   const [downloading, setDownloading] = useState(false);
 
   const isGeneric = Boolean(invitation?.isGeneric);
+  const qrCaption = invitation ? resolveQrCaption(invitation) : null;
   const fullUrl = invitation ? buildInvitationUrl(invitation.slug) : '';
   const displayTitle = invitation
     ? isGeneric
@@ -93,9 +95,9 @@ export const QrPreviewModal: React.FC<QrPreviewModalProps> = ({
   const handleDownloadPrintQrPng = async () => {
     setDownloading(true);
     try {
-      const dataUrl = isGeneric
-        ? await generateGenericPrintCardPngDataUrl(fullUrl)
-        : await generatePrintCardPngDataUrl(fullUrl, invitation.displayGuestName);
+      const dataUrl = qrCaption
+        ? await generatePrintCardPngDataUrl(fullUrl, qrCaption, { isGeneric })
+        : await generateGenericPrintCardPngDataUrl(fullUrl);
       downloadFile(dataUrl, `${invitation.slug}-print-qr.png`);
       onNotify?.('Print QR PNG downloaded.');
     } finally {
@@ -161,9 +163,12 @@ export const QrPreviewModal: React.FC<QrPreviewModalProps> = ({
             ) : (
               <div className="w-full aspect-square rounded bg-[#F2E9DA] animate-pulse" />
             )}
-            {!isGeneric && (
-              <p className="mt-2.5 font-editorial text-base font-semibold text-[#4D0A14] leading-snug break-words">
-                {invitation.displayGuestName}
+            {qrCaption && (
+              <p
+                data-testid="modal-qr-caption"
+                className="mt-2.5 font-editorial text-base font-semibold text-[#4D0A14] leading-snug break-words"
+              >
+                {qrCaption}
               </p>
             )}
           </div>

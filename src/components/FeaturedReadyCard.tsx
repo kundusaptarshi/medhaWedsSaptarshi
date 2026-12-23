@@ -8,6 +8,7 @@ import {
   formatGenericNicknameDisplay,
   formatSideLabel,
   resolveInvitedEvents,
+  resolveQrCaption,
 } from '../utils/invitationLogic';
 import {
   downloadFile,
@@ -35,6 +36,7 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
   const [downloading, setDownloading] = useState(false);
 
   const isGeneric = Boolean(invitation.isGeneric);
+  const qrCaption = resolveQrCaption(invitation);
   const studioTitle = isGeneric
     ? formatGenericNicknameDisplay(invitation)
     : invitation.displayGuestName;
@@ -74,9 +76,9 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
   const handleDownloadPrintQrPng = async () => {
     setDownloading(true);
     try {
-      const dataUrl = isGeneric
-        ? await generateGenericPrintCardPngDataUrl(fullUrl)
-        : await generatePrintCardPngDataUrl(fullUrl, invitation.displayGuestName);
+      const dataUrl = qrCaption
+        ? await generatePrintCardPngDataUrl(fullUrl, qrCaption, { isGeneric })
+        : await generateGenericPrintCardPngDataUrl(fullUrl);
       downloadFile(dataUrl, `${invitation.slug}-print-qr.png`);
     } finally {
       setDownloading(false);
@@ -217,9 +219,12 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
             ) : (
               <div className="w-full aspect-square bg-[#F2E9DA] animate-pulse rounded" />
             )}
-            {!isGeneric && (
-              <p className="mt-2 font-editorial text-sm font-semibold text-[#4D0A14] leading-snug break-words">
-                {invitation.displayGuestName}
+            {qrCaption && (
+              <p
+                data-testid="featured-qr-caption"
+                className="mt-2 font-editorial text-sm font-semibold text-[#4D0A14] leading-snug break-words"
+              >
+                {qrCaption}
               </p>
             )}
           </div>
@@ -228,7 +233,9 @@ export const FeaturedReadyCard: React.FC<FeaturedReadyCardProps> = ({
           <div className="space-y-3 flex-1">
             <p className="text-xs text-[#EAD29F]/85 leading-relaxed max-w-sm">
               {isGeneric
-                ? 'Permanent nameless static QR code — never expires, unlimited scans, directly encodes this generic invitation URL without exposing the internal tracking nickname.'
+                ? qrCaption
+                  ? 'Permanent static QR code — never expires, unlimited scans, showing your chosen display name underneath without exposing the internal tracking nickname.'
+                  : 'Permanent nameless static QR code — never expires, unlimited scans, directly encodes this generic invitation URL without exposing the internal tracking nickname.'
                 : 'Permanent static QR code — never expires, unlimited scans, directly encodes this guest’s invitation URL with their name underneath for printing.'}
             </p>
             <button
