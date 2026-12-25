@@ -955,8 +955,8 @@ test('With Family invitations lock RSVP minimum headcount to the number of invit
   assert.equal(aboveMinValidation.entry?.guests.length, 4);
 });
 
-test('Studio event headcount visibility is active in ALL cases when Mehendi/Cocktail is selected (single, multi, With Family, Generic)', () => {
-  // Single name without family + Mehendi/Cocktail -> SHOWN
+test('Studio event headcount visibility is shown ONLY when With Family is checked and Mehendi/Cocktail is selected', () => {
+  // Single name without family + Mehendi/Cocktail -> HIDDEN
   assert.equal(
     shouldShowEventHeadcountConfig({
       isGeneric: false,
@@ -964,7 +964,7 @@ test('Studio event headcount visibility is active in ALL cases when Mehendi/Cock
       withFamily: false,
       selectedEventIds: ['mehendi-cocktail', 'wedding'],
     }),
-    true
+    false
   );
 
   // Multiple names with only non-Mehendi/Cocktail events -> NOT shown
@@ -972,7 +972,7 @@ test('Studio event headcount visibility is active in ALL cases when Mehendi/Cock
     shouldShowEventHeadcountConfig({
       isGeneric: false,
       guestNames: ['Rahul Sen', 'Priya Sen'],
-      withFamily: false,
+      withFamily: true,
       selectedEventIds: ['wedding', 'reception'],
     }),
     false
@@ -1000,7 +1000,7 @@ test('Studio event headcount visibility is active in ALL cases when Mehendi/Cock
     true
   );
 
-  // Multiple individual names + Mehendi/Cocktail -> SHOWN
+  // Multiple individual names without family + Mehendi/Cocktail -> HIDDEN (fixed to name count)
   assert.equal(
     shouldShowEventHeadcountConfig({
       isGeneric: false,
@@ -1008,7 +1008,7 @@ test('Studio event headcount visibility is active in ALL cases when Mehendi/Cock
       withFamily: false,
       selectedEventIds: ['mehendi-cocktail', 'wedding'],
     }),
-    true
+    false
   );
 
   // Single name + With Family + Mehendi/Cocktail -> SHOWN
@@ -1033,32 +1033,43 @@ test('Studio event headcount visibility is active in ALL cases when Mehendi/Cock
   );
 });
 
-test('Studio event headcount defaults to name count (1 for generic) and persists positive headcounts up to 500 across all modes', () => {
-  // Single name without family: min 1, max null, default 1
+test('Studio event headcount fixes to name count (1 for generic) without family, and allows 1-500 with family', () => {
+  // Single name without family: disabled (not asked), fixed to 1
   const singleBounds = resolveStudioEventHeadcountBounds({
     isGeneric: false,
     guestNames: ['Ananya Roy'],
     withFamily: false,
   });
-  assert.equal(singleBounds.enabled, true);
+  assert.equal(singleBounds.enabled, false);
   assert.equal(singleBounds.min, 1);
-  assert.equal(singleBounds.max, null);
+  assert.equal(singleBounds.max, 1);
   assert.equal(singleBounds.defaultValue, 1);
 
-  // 3 names without family: min 1, max null, default 3
+  // 3 names without family: disabled (not asked), fixed to 3
   const multiBounds = resolveStudioEventHeadcountBounds({
     isGeneric: false,
     guestNames: ['Rahul Sen', 'Priya Sen', 'Aarav Sen'],
     withFamily: false,
   });
-  assert.equal(multiBounds.enabled, true);
-  assert.equal(multiBounds.min, 1);
-  assert.equal(multiBounds.max, null);
+  assert.equal(multiBounds.enabled, false);
+  assert.equal(multiBounds.min, 3);
+  assert.equal(multiBounds.max, 3);
   assert.equal(multiBounds.defaultValue, 3);
-  assert.equal(clampStudioEventHeadcount(0, multiBounds), 1);
-  assert.equal(clampStudioEventHeadcount(5, multiBounds), 5);
-  assert.equal(clampStudioEventHeadcount(2, multiBounds), 2);
-  assert.equal(clampStudioEventHeadcount(900, multiBounds), 500);
+
+  // 3 names WITH family: enabled, min 1, max null, default 3
+  const multiFamilyBounds = resolveStudioEventHeadcountBounds({
+    isGeneric: false,
+    guestNames: ['Rahul Sen', 'Priya Sen', 'Aarav Sen'],
+    withFamily: true,
+  });
+  assert.equal(multiFamilyBounds.enabled, true);
+  assert.equal(multiFamilyBounds.min, 1);
+  assert.equal(multiFamilyBounds.max, null);
+  assert.equal(multiFamilyBounds.defaultValue, 3);
+  assert.equal(clampStudioEventHeadcount(0, multiFamilyBounds), 1);
+  assert.equal(clampStudioEventHeadcount(5, multiFamilyBounds), 5);
+  assert.equal(clampStudioEventHeadcount(2, multiFamilyBounds), 2);
+  assert.equal(clampStudioEventHeadcount(900, multiFamilyBounds), 500);
 
   // Generic invite without family: disabled (not asked), always fixed to 1
   const genericNoFamilyBounds = resolveStudioEventHeadcountBounds({
@@ -1095,10 +1106,10 @@ test('Studio event headcount defaults to name count (1 for generic) and persists
   assert.equal(clampStudioEventHeadcount(45, familyBounds), 45);
   assert.equal(clampStudioEventHeadcount(150, familyBounds), 150);
 
-  // Single-name non-family invite persists configured headcount (e.g. 2 guests for an individual)
+  // Normal invite WITHOUT family ignores stale draft values and fixes to entered name count
   assert.deepEqual(
     sanitizeEventHeadcounts(
-      { 'mehendi-cocktail': '2' },
+      { 'mehendi-cocktail': '5' },
       {
         isGeneric: false,
         guestNames: ['Ananya Roy'],
@@ -1106,7 +1117,33 @@ test('Studio event headcount defaults to name count (1 for generic) and persists
         selectedEventIds: ['mehendi-cocktail'],
       }
     ),
+    { 'mehendi-cocktail': 1 }
+  );
+  assert.deepEqual(
+    sanitizeEventHeadcounts(
+      { 'mehendi-cocktail': '7' },
+      {
+        isGeneric: false,
+        guestNames: ['Rahul Sen', 'Priya Sen'],
+        withFamily: false,
+        selectedEventIds: ['mehendi-cocktail'],
+      }
+    ),
     { 'mehendi-cocktail': 2 }
+  );
+
+  // Normal invite WITH family persists configured headcount (e.g. 4)
+  assert.deepEqual(
+    sanitizeEventHeadcounts(
+      { 'mehendi-cocktail': '4' },
+      {
+        isGeneric: false,
+        guestNames: ['Ananya Roy'],
+        withFamily: true,
+        selectedEventIds: ['mehendi-cocktail'],
+      }
+    ),
+    { 'mehendi-cocktail': 4 }
   );
 
   // Generic invite without family always forces persisted headcount to 1 (ignoring stale draft values)
@@ -1169,23 +1206,33 @@ test('Studio event headcount defaults to name count (1 for generic) and persists
     undefined
   );
 
-  // Independent Mehendi and Cocktail limits can differ on the same invitation
+  // Independent Mehendi and Cocktail limits can differ on the same invitation when withFamily=true
   const independentSanitized = sanitizeEventHeadcounts(
     { mehendi: '2', cocktail: '4', wedding: '5' },
     {
       isGeneric: false,
       guestNames: ['Rahul Sen', 'Priya Sen', 'Aarav Sen'],
-      withFamily: false,
+      withFamily: true,
       selectedEventIds: ['mehendi', 'cocktail', 'wedding'],
     }
   );
   assert.deepEqual(independentSanitized, { mehendi: 2, cocktail: 4 });
 
-  // validateInvitationDraft allows setting headcounts above name count (up to 500) and rejects 0 or > 500
-  const higherThanNamesDraft = validateInvitationDraft(
+  // Without family, validateInvitationDraft ignores stale/invalid draft headcounts (fixed to name count)
+  const noFamilyIgnoresStale = validateInvitationDraft(
     'bride',
     ['Rahul Sen', 'Priya Sen'],
     false,
+    ['mehendi-cocktail'],
+    { 'mehendi-cocktail': '0' }
+  );
+  assert.equal(noFamilyIgnoresStale.valid, true);
+
+  // With family, validateInvitationDraft allows setting headcounts above name count (up to 500) and rejects 0 or > 500
+  const higherThanNamesDraft = validateInvitationDraft(
+    'bride',
+    ['Rahul Sen', 'Priya Sen'],
+    true,
     ['mehendi-cocktail'],
     { 'mehendi-cocktail': '3' }
   );
@@ -1194,7 +1241,7 @@ test('Studio event headcount defaults to name count (1 for generic) and persists
   const zeroDraft = validateInvitationDraft(
     'bride',
     ['Rahul Sen', 'Priya Sen'],
-    false,
+    true,
     ['mehendi-cocktail'],
     { 'mehendi-cocktail': '0' }
   );

@@ -304,7 +304,7 @@ function StudioDashboard() {
   const handleGenericChange = (checked: boolean) => {
     touchedHeadcountEventsRef.current = {};
     setIsGeneric(checked);
-    setWithFamily(checked);
+    setWithFamily(false);
     setValidationErrors([]);
   };
 

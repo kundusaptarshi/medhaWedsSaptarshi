@@ -615,10 +615,9 @@ export function getConfigurableSelectedEventIds(
 
 /**
  * Computes Studio headcount configuration bounds for Mehendi/Cocktail:
- * - For generic invites WITHOUT family (`isGeneric && !withFamily`), headcount is NOT asked
- *   (`enabled: false`) and is always fixed at `1`.
- * - Enabled in all other cases whenever a configurable event (e.g., Mehendi/Cocktail) is selected.
- * - Minimum is always 1 (capped at 500 in persistence/Firestore).
+ * - Whenever `withFamily` is FALSE (both generic and personalized invites), headcount is NOT asked
+ *   (`enabled: false`) and is automatically fixed to `1` (generic) or the entered guest name count (min 1).
+ * - Whenever `withFamily` is TRUE, headcount is editable from 1 up to 500 whenever a configurable event is selected.
  * - Default value equals 1 for generic invites, or the count of non-empty guest names (min 1) for personalized invites.
  */
 export function resolveStudioEventHeadcountBounds(options: {
@@ -627,17 +626,17 @@ export function resolveStudioEventHeadcountBounds(options: {
   withFamily: boolean;
 }): StudioEventHeadcountBounds {
   const min = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN;
-  if (options.isGeneric && !options.withFamily) {
-    return {
-      enabled: false,
-      min,
-      max: min,
-      defaultValue: min,
-    };
-  }
   const defaultValue = options.isGeneric
     ? min
     : Math.max(min, normalizeGuestNames([...options.guestNames]).length);
+  if (!options.withFamily) {
+    return {
+      enabled: false,
+      min: defaultValue,
+      max: defaultValue,
+      defaultValue,
+    };
+  }
   return {
     enabled: true,
     min,
@@ -648,8 +647,8 @@ export function resolveStudioEventHeadcountBounds(options: {
 
 /**
  * Determines whether Studio should display the event-specific headcount configuration UI:
- * hidden for generic invites when `withFamily` is false (fixed to 1); otherwise shown
- * whenever Mehendi/Cocktail is selected.
+ * hidden whenever `withFamily` is false (both generic and personalized invites); shown only
+ * when `withFamily` is true and a configurable event (e.g., Mehendi/Cocktail) is selected.
  */
 export function shouldShowEventHeadcountConfig(options: {
   isGeneric: boolean;
@@ -657,7 +656,7 @@ export function shouldShowEventHeadcountConfig(options: {
   withFamily: boolean;
   selectedEventIds: ReadonlyArray<string>;
 }): boolean {
-  if (options.isGeneric && !options.withFamily) {
+  if (!options.withFamily) {
     return false;
   }
   return getConfigurableSelectedEventIds(options.selectedEventIds).length > 0;
@@ -701,7 +700,8 @@ export function clampStudioEventHeadcount(
 /**
  * Sanitizes Studio-configured event headcounts for persistence on any Invitation document
  * (personalized or generic) whenever a configurable event (e.g. Mehendi/Cocktail) is selected.
- * Generic invites without family always persist `1` regardless of any stale draft value.
+ * When `withFamily` is false, always persists `1` (generic) or the entered guest name count
+ * (personalized, min 1) regardless of any stale draft value.
  */
 export function sanitizeEventHeadcounts(
   rawHeadcounts: Record<string, unknown> | null | undefined,
@@ -715,19 +715,20 @@ export function sanitizeEventHeadcounts(
   const configurableIds = getConfigurableSelectedEventIds(options.selectedEventIds);
   if (configurableIds.length === 0) return undefined;
 
-  if (options.isGeneric && !options.withFamily) {
-    const fixed: Record<string, number> = {};
-    for (const eventId of configurableIds) {
-      fixed[eventId] = BLUEPRINT_LIMITS.RSVP_HEADCOUNT_MIN;
-    }
-    return fixed;
-  }
-
   const bounds = resolveStudioEventHeadcountBounds({
     isGeneric: options.isGeneric,
     guestNames: options.guestNames,
     withFamily: options.withFamily,
   });
+
+  if (!options.withFamily) {
+    const fixed: Record<string, number> = {};
+    for (const eventId of configurableIds) {
+      fixed[eventId] = bounds.defaultValue;
+    }
+    return fixed;
+  }
+
   if (!bounds.enabled) return undefined;
 
   const result: Record<string, number> = {};

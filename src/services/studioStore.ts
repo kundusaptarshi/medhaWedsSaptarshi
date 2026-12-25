@@ -257,7 +257,7 @@ export async function createGenericInvitation(
   existingSlugs: string[],
   rawEventHeadcounts?: Record<string, number | string | null | undefined>,
   rawDisplayName = '',
-  withFamily = true
+  withFamily = false
 ): Promise<InvitationRecord> {
   const nickname = formatGenericNickname(rawNickname).slice(
     0,
@@ -391,7 +391,7 @@ export async function updateGenericInvitation(
   selectedEventIds: string[],
   rawEventHeadcounts?: Record<string, number | string | null | undefined>,
   rawDisplayName = '',
-  withFamily = true
+  withFamily = false
 ): Promise<void> {
   const nickname = formatGenericNickname(rawNickname).slice(
     0,
